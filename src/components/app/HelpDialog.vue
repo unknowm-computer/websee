@@ -59,7 +59,7 @@ const emit = defineEmits<{
         </div>
         <div>
           <dt><kbd>←</kbd> <kbd>↑</kbd> / <kbd>→</kbd> <kbd>↓</kbd></dt>
-          <dd>이전·다음 이미지</dd>
+          <dd>이전·다음 이미지 또는 반쪽 페이지</dd>
         </div>
         <div>
           <dt><kbd>+</kbd> <kbd>−</kbd></dt>
@@ -107,7 +107,7 @@ const emit = defineEmits<{
         </div>
         <div>
           <dt><kbd>Space</kbd></dt>
-          <dd>다음 이미지</dd>
+          <dd>다음 이미지 또는 반쪽 페이지</dd>
         </div>
       </dl>
       <p>

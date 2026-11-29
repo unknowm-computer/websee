@@ -14,6 +14,7 @@ import ImageTranslationOverlay from "@/components/viewer/ImageTranslationOverlay
 import ImageTranslationStatus from "@/components/viewer/ImageTranslationStatus.vue";
 import ImageTranslationToast from "@/components/viewer/ImageTranslationToast.vue";
 import { useImageTranslation } from "@/composables/useImageTranslation";
+import { useViewerPages } from "@/composables/useViewerPages";
 import {
   createImageEnhancementRenderer,
   isAnimatedGif,
@@ -151,12 +152,19 @@ let gifAnimationRequest = 0;
 let translationLongPressTimer: number | undefined;
 let suppressTranslationClick = false;
 
-const currentIndex = computed(() =>
-  Math.max(
-    0,
-    props.items.findIndex((item) => item.id === props.currentId),
-  ),
-);
+const {
+  currentIndex, halfPages, rightFirst, side, pageLeft, pageWidth,
+  awaitingPageSize, canMovePrevious, canMoveNext,
+  toggleHalfPages, toggleReadingDirection, moveBy, restartSequence,
+} = useViewerPages({
+  currentId: () => props.currentId,
+  items: () => props.items,
+  width: naturalWidth,
+  height: naturalHeight,
+  failed: imageFailed,
+  select: (id) => emit("select", id),
+  reframe: () => applyZoomMode(true),
+});
 const currentItem = computed(() => props.items[currentIndex.value]);
 const currentItemIsGif = computed(
   () => currentItem.value?.format.toUpperCase() === "GIF",
@@ -173,14 +181,12 @@ const imageEnhancementSupported = computed(() => {
 const imageEnhancementActive = computed(
   () => imageEnhancementEnabled.value && imageEnhancementSupported.value,
 );
-const canMovePrevious = computed(() => currentIndex.value > 0);
-const canMoveNext = computed(() => currentIndex.value < props.items.length - 1);
 const isRotatedSideways = computed(() => Math.abs(rotation.value % 180) === 90);
 const displayWidth = computed(() =>
-  isRotatedSideways.value ? naturalHeight.value : naturalWidth.value,
+  isRotatedSideways.value ? naturalHeight.value : pageWidth.value,
 );
 const displayHeight = computed(() =>
-  isRotatedSideways.value ? naturalWidth.value : naturalHeight.value,
+  isRotatedSideways.value ? pageWidth.value : naturalHeight.value,
 );
 const availableStageWidth = computed(() =>
   Math.max(100, stageWidth.value - STAGE_PADDING * 2),
@@ -201,11 +207,13 @@ const maxPanY = computed(() =>
   ),
 );
 const canPan = computed(() => maxPanX.value > 0 || maxPanY.value > 0);
-const imageTransform = computed(() => ({
+const pageStyle = computed<CSSProperties>(() => ({
   transform: `translate(${panX.value}px, ${panY.value}px) rotate(${rotation.value}deg) scale(${scale.value})`,
+  width: `${pageWidth.value}px`,
+  height: `${naturalHeight.value}px`,
 }));
-const imageLayerStyle = computed(() => ({
-  ...imageTransform.value,
+const imageLayerStyle = computed<CSSProperties>(() => ({
+  left: `${-pageLeft.value}px`,
   width: `${naturalWidth.value}px`,
   height: `${naturalHeight.value}px`,
 }));
@@ -389,6 +397,11 @@ function setZoomMode(mode: Exclude<ViewerZoomMode, "custom">): void {
   persistZoomPreference();
 }
 
+function togglePageMode(): void {
+  toggleHalfPages();
+  if (naturalWidth.value > naturalHeight.value) setZoomMode("fit");
+}
+
 function changeZoomAroundAnchor(
   multiplier: number,
   anchor: { x: number; y: number },
@@ -428,13 +441,6 @@ function changeZoomAtPointer(
     y: clientY - bounds.top - bounds.height / 2,
   };
   changeZoomAroundAnchor(multiplier, anchor);
-}
-
-function moveBy(delta: number): void {
-  if (!props.items.length) return;
-  const nextIndex = currentIndex.value + delta;
-  if (nextIndex < 0 || nextIndex >= props.items.length) return;
-  emit("select", props.items[nextIndex].id);
 }
 
 function rotateClockwise(): void {
@@ -713,6 +719,14 @@ function endDrag(event: PointerEvent): void {
   stage.value?.releasePointerCapture(event.pointerId);
 }
 
+function returnPointerFocusToViewer(event: MouseEvent): void {
+  // Keyboard and assistive-technology activations keep focus on the button.
+  if (event.detail === 0 || !(event.target instanceof Element)) return;
+  if (!event.target.closest("button:enabled")) return;
+  if (translationMenu.value?.contains(document.activeElement)) return;
+  root.value?.focus({ preventScroll: true });
+}
+
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === "F5") {
     event.preventDefault();
@@ -726,6 +740,8 @@ function handleKeydown(event: KeyboardEvent): void {
 
   if (eventTarget === translationButton.value && event.key === "ArrowDown")
     return;
+  if (event.key === " " && eventTarget instanceof HTMLButtonElement &&
+      eventTarget.closest(".image-viewer__toolbar")) return;
 
   if (event.key === "Escape") {
     if (translationMenuOpen.value) {
@@ -801,12 +817,13 @@ function stopSlideshowTimer(): void {
 }
 
 function advanceSlideshow(): void {
+  if (awaitingPageSize.value) return;
   if (canMoveNext.value) {
     moveBy(1);
     return;
   }
-  if (props.slideshowPreference.loop && props.items.length > 1) {
-    emit("select", props.items[0].id);
+  if (props.slideshowPreference.loop && (props.items.length > 1 || side.value)) {
+    restartSequence();
     return;
   }
   slideshowActive.value = false;
@@ -899,22 +916,26 @@ onBeforeUnmount(() => {
       class="image-viewer__toolbar"
       role="toolbar"
       aria-label="이미지 보기 도구"
+      @click.capture="returnPointerFocusToViewer"
     >
       <span class="image-viewer__align-left"></span>
       <button
         type="button"
-        title="이전 이미지"
-        aria-label="이전 이미지"
+        :title="halfPages ? '이전 페이지' : '이전 이미지'"
+        :aria-label="halfPages ? '이전 페이지' : '이전 이미지'"
         :disabled="!canMovePrevious"
         @click="moveBy(-1)"
       >
         <SvgIcon name="arrow-left" :size="20" />
       </button>
-      <strong>{{ currentIndex + 1 }} / {{ items.length }}</strong>
+      <strong>
+        {{ currentIndex + 1 }} / {{ items.length }}
+        <template v-if="side"> · {{ side === 'left' ? '왼쪽' : '오른쪽' }}</template>
+      </strong>
       <button
         type="button"
-        title="다음 이미지"
-        aria-label="다음 이미지"
+        :title="halfPages ? '다음 페이지' : '다음 이미지'"
+        :aria-label="halfPages ? '다음 페이지' : '다음 이미지'"
         :disabled="!canMoveNext"
         @click="moveBy(1)"
       >
@@ -966,6 +987,28 @@ onBeforeUnmount(() => {
         @click="setZoomMode('actual')"
       >
         <SvgIcon name="real-size" :size="20" />
+      </button>
+      <button
+        type="button"
+        aria-label="반쪽 보기"
+        title="가로 이미지를 한쪽씩 보기"
+        :class="{ 'is-pressed': halfPages }"
+        :aria-pressed="halfPages"
+        @click="togglePageMode"
+      >
+        <SvgIcon name="half-page" :size="20" />
+        <span class="image-viewer__button-label">반쪽 보기</span>
+      </button>
+      <button
+        v-if="halfPages"
+        type="button"
+        aria-label="오른쪽부터 읽기"
+        :aria-pressed="rightFirst"
+        :title="rightFirst ? '오른쪽부터 읽는 중 · 왼쪽부터 읽기로 변경' : '왼쪽부터 읽는 중 · 오른쪽부터 읽기로 변경'"
+        @click="toggleReadingDirection"
+      >
+        <SvgIcon :name="rightFirst ? 'arrow-left' : 'arrow-right'" :size="18" />
+        <span class="image-viewer__button-label">{{ rightFirst ? '오른쪽부터' : '왼쪽부터' }}</span>
       </button>
       <span class="image-viewer__separator" />
       <button
@@ -1103,46 +1146,48 @@ onBeforeUnmount(() => {
     >
       <div
         v-if="currentItem && !imageFailed"
-        class="image-viewer__image-layer"
-        :class="{ 'is-initial-ready': initialImageReady }"
-        :style="imageLayerStyle"
+        class="image-viewer__page"
+        :class="{ 'is-initial-ready': initialImageReady, 'is-split': side }"
+        :style="pageStyle"
       >
-        <img
-          ref="imageElement"
-          :key="`${currentItem.id}:${imageRevision}`"
-          :src="getUrl(currentItem)"
-          :alt="currentItem.name"
-          :class="{
-            'is-webgl-source': imageEnhancementMode === 'webgl',
-            'is-css-enhanced':
-              imageEnhancementActive && imageEnhancementMode === 'css',
-          }"
-          draggable="false"
-          @load="handleImageLoad"
-          @error="handleImageError"
-        />
-        <canvas
-          ref="enhancementCanvas"
-          class="image-viewer__enhancement-canvas"
-          :class="{ 'is-visible': imageEnhancementMode === 'webgl' }"
-          aria-hidden="true"
-          @webglcontextlost.prevent="handleEnhancementContextLost"
-          @webglcontextrestored="handleEnhancementContextRestored"
-        />
-        <ImageTranslationOverlay
-          v-if="
-            translationEnabled &&
-            hasTranslationResult &&
-            translationOverlayVisible &&
-            translationResult
-          "
-          :display-width="naturalWidth"
-          :display-height="naturalHeight"
-          :image-width="translationResult.imageWidth"
-          :image-height="translationResult.imageHeight"
-          :regions="translationResult.regions"
-          :viewer-scale="scale"
-        />
+        <div class="image-viewer__image-layer" :style="imageLayerStyle">
+          <img
+            ref="imageElement"
+            :key="`${currentItem.id}:${imageRevision}`"
+            :src="getUrl(currentItem)"
+            :alt="currentItem.name"
+            :class="{
+              'is-webgl-source': imageEnhancementMode === 'webgl',
+              'is-css-enhanced':
+                imageEnhancementActive && imageEnhancementMode === 'css',
+            }"
+            draggable="false"
+            @load="handleImageLoad"
+            @error="handleImageError"
+          />
+          <canvas
+            ref="enhancementCanvas"
+            class="image-viewer__enhancement-canvas"
+            :class="{ 'is-visible': imageEnhancementMode === 'webgl' }"
+            aria-hidden="true"
+            @webglcontextlost.prevent="handleEnhancementContextLost"
+            @webglcontextrestored="handleEnhancementContextRestored"
+          />
+          <ImageTranslationOverlay
+            v-if="
+              translationEnabled &&
+              hasTranslationResult &&
+              translationOverlayVisible &&
+              translationResult
+            "
+            :display-width="naturalWidth"
+            :display-height="naturalHeight"
+            :image-width="translationResult.imageWidth"
+            :image-height="translationResult.imageHeight"
+            :regions="translationResult.regions"
+            :viewer-scale="scale"
+          />
+        </div>
       </div>
       <div v-else class="image-viewer__error">
         <strong>이미지를 표시할 수 없습니다.</strong>
@@ -1342,7 +1387,7 @@ onBeforeUnmount(() => {
     }
   }
 
-  &__image-layer {
+  &__page {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1351,10 +1396,18 @@ onBeforeUnmount(() => {
     opacity: 0;
     will-change: transform;
 
+    &.is-split {
+      overflow: hidden;
+    }
+
     &.is-initial-ready {
       opacity: 1;
       transition: opacity 70ms linear;
     }
+  }
+
+  &__image-layer {
+    position: relative;
 
     img {
       display: block;

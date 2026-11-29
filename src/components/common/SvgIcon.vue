@@ -26,6 +26,7 @@ import fullscreenUrl from "@/images/icons/fullscreen.svg";
 import fullscreenExitUrl from "@/images/icons/fullscreen_exit.svg";
 import translateUrl from "@/images/icons/g_translate.svg";
 import gridUrl from "@/images/icons/grid.svg";
+import halfPageUrl from "@/images/icons/half_page.svg";
 import helpUrl from "@/images/icons/help.svg";
 import imageUrl from "@/images/icons/image.svg";
 import infoUrl from "@/images/icons/info.svg";
@@ -66,6 +67,7 @@ const iconUrls = {
   fullscreen: fullscreenUrl,
   "fullscreen-exit": fullscreenExitUrl,
   grid: gridUrl,
+  "half-page": halfPageUrl,
   help: helpUrl,
   translate: translateUrl,
   image: imageUrl,
