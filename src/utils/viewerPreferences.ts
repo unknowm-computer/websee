@@ -2,6 +2,7 @@ import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/
 import { clampScale } from '@/utils/viewerGeometry'
 
 export type ViewerZoomMode = 'fit' | 'width' | 'actual' | 'custom'
+export type ViewerBackground = 'checkerboard' | 'light' | 'dark'
 
 export interface ViewerZoomPreference {
   mode: ViewerZoomMode
@@ -21,6 +22,7 @@ type WritableStorage = Pick<Storage, 'setItem'>
 
 const ZOOM_MODE_STORAGE_KEY = 'websee-viewer-zoom-mode'
 const ZOOM_SCALE_STORAGE_KEY = 'websee-viewer-zoom-scale'
+const BACKGROUND_STORAGE_KEY = 'websee-viewer-background'
 const ENHANCEMENT_STORAGE_KEY = 'websee-viewer-image-enhancement'
 const TRANSLATION_OVERLAY_STORAGE_KEY = 'websee-viewer-translation-overlay-visible'
 const TRANSLATION_ENABLED_STORAGE_KEY = 'websee-translation-enabled'
@@ -56,6 +58,15 @@ export function writeViewerZoomPreference(
   if (preference.mode === 'custom') {
     storage.setItem(ZOOM_SCALE_STORAGE_KEY, String(clampScale(preference.scale)))
   }
+}
+
+export function readViewerBackground(storage: ReadableStorage): ViewerBackground {
+  const value = storage.getItem(BACKGROUND_STORAGE_KEY)
+  return value === 'light' || value === 'dark' ? value : 'checkerboard'
+}
+
+export function writeViewerBackground(storage: WritableStorage, value: ViewerBackground): void {
+  storage.setItem(BACKGROUND_STORAGE_KEY, value)
 }
 
 export function readViewerEnhancementPreference(storage: ReadableStorage): boolean {

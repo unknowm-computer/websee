@@ -5,10 +5,12 @@ import {
   readTranslationEnginePreference,
   readAppleTranslationModelPreference,
   readOcrEnginePreference,
+  readViewerBackground,
   readViewerEnhancementPreference,
   readViewerSlideshowPreference,
   readViewerTranslationOverlayPreference,
   readViewerZoomPreference,
+  writeViewerBackground,
   writeViewerEnhancementPreference,
   writeViewerSlideshowPreference,
   writeViewerTranslationOverlayPreference,
@@ -56,6 +58,21 @@ describe('viewer zoom preferences', () => {
     writeViewerZoomPreference(storage, { mode: 'custom', scale: 1.75 })
 
     expect(readViewerZoomPreference(storage)).toEqual({ mode: 'custom', scale: 1.75 })
+  })
+})
+
+describe('viewer background preference', () => {
+  it('uses a checkerboard when the saved background is missing or unknown', () => {
+    expect(readViewerBackground(createStorage())).toBe('checkerboard')
+    expect(readViewerBackground(createStorage({ 'websee-viewer-background': 'unknown' }))).toBe('checkerboard')
+  })
+
+  it('remembers each background selection', () => {
+    const storage = createStorage()
+    for (const value of ['light', 'dark', 'checkerboard'] as const) {
+      writeViewerBackground(storage, value)
+      expect(readViewerBackground(storage)).toBe(value)
+    }
   })
 })
 

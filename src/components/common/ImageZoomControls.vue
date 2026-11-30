@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from "vue";
+
 import SvgIcon from "@/components/common/SvgIcon.vue";
+import ViewerToolbarMenu from "@/components/viewer/ViewerToolbarMenu.vue";
 import type { ViewerZoomMode } from "@/utils/viewerPreferences";
 
 interface Props {
@@ -7,7 +10,8 @@ interface Props {
   mode: ViewerZoomMode;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+const percent = computed(() => Math.round(props.scale * 100));
 
 const emit = defineEmits<{
   (event: "zoom", multiplier: number): void;
@@ -35,7 +39,29 @@ const presets = [
     >
       <SvgIcon name="minus" :size="20" />
     </button>
-    <span class="image-zoom-controls__percent">{{ Math.round(scale * 100) }}%</span>
+    <ViewerToolbarMenu
+      :label="`배율 선택, 현재 ${percent}%`"
+      title="배율 선택"
+    >
+      <template #trigger>
+        <span class="image-zoom-controls__percent">{{ percent }}%</span>
+      </template>
+      <template #default="{ close }">
+        <button
+          v-for="preset in presets"
+          :key="preset.mode"
+          type="button"
+          role="menuitemradio"
+          tabindex="-1"
+          :aria-checked="mode === preset.mode"
+          :title="preset.title"
+          @click="emit('set-mode', preset.mode); close($event)"
+        >
+          <SvgIcon :name="preset.icon" :size="18" />
+          {{ preset.label }}
+        </button>
+      </template>
+    </ViewerToolbarMenu>
     <button
       type="button"
       title="확대 (+)"
@@ -43,19 +69,6 @@ const presets = [
       @click="emit('zoom', 1.2)"
     >
       <SvgIcon name="plus" :size="20" />
-    </button>
-    <button
-      v-for="preset in presets"
-      :key="preset.mode"
-      type="button"
-      :class="{ 'is-pressed': mode === preset.mode }"
-      :title="preset.title"
-      :aria-label="preset.label"
-      :aria-pressed="mode === preset.mode"
-      @click="emit('set-mode', preset.mode)"
-    >
-      <SvgIcon :name="preset.icon" :size="20" />
-      <span v-if="preset.mode !== 'actual'" class="image-zoom-controls__label">{{ preset.label }}</span>
     </button>
   </div>
 </template>
@@ -68,7 +81,8 @@ const presets = [
   align-items: center;
 
   &__percent {
-    min-width: 47px;
+    min-width: 4ch;
+    font-variant-numeric: tabular-nums;
     text-align: center;
   }
 }

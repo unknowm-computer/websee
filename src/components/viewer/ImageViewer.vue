@@ -17,6 +17,7 @@ import ImageTranslationMenu from "@/components/viewer/ImageTranslationMenu.vue";
 import ImageTranslationOverlay from "@/components/viewer/ImageTranslationOverlay.vue";
 import ImageTranslationStatus from "@/components/viewer/ImageTranslationStatus.vue";
 import ImageTranslationToast from "@/components/viewer/ImageTranslationToast.vue";
+import ImageViewMenu from "@/components/viewer/ImageViewMenu.vue";
 import { useImageTranslation } from "@/composables/useImageTranslation";
 import { useRegionOcr } from "@/composables/useRegionOcr";
 import { useViewerPages } from "@/composables/useViewerPages";
@@ -32,12 +33,15 @@ import type { MediaItem } from "@/types/media";
 import { formatBytes } from "@/utils/media";
 import { calculateAnchoredPan, clampPanValue, clampScale, getWheelPanDelta } from "@/utils/viewerGeometry";
 import {
+  readViewerBackground,
   readViewerEnhancementPreference,
   readViewerTranslationOverlayPreference,
   readViewerZoomPreference,
+  writeViewerBackground,
   writeViewerEnhancementPreference,
   writeViewerTranslationOverlayPreference,
   writeViewerZoomPreference,
+  type ViewerBackground,
   type ViewerSlideshowPreference,
   type ViewerZoomMode,
 } from "@/utils/viewerPreferences";
@@ -91,6 +95,7 @@ const naturalHeight = ref(0);
 const initialZoomPreference = readViewerZoomPreference(localStorage);
 const scale = ref(initialZoomPreference.scale);
 const rotation = ref(0);
+const background = ref(readViewerBackground(localStorage));
 const panX = ref(0);
 const panY = ref(0);
 const zoomMode = ref<ViewerZoomMode>(initialZoomPreference.mode);
@@ -209,6 +214,7 @@ const maxPanY = computed(() =>
 const canPan = computed(() => maxPanX.value > 0 || maxPanY.value > 0);
 const pageStyle = computed<CSSProperties>(() => ({
   transform: `translate(${panX.value}px, ${panY.value}px) rotate(${rotation.value}deg) scale(${scale.value})`,
+  "--viewer-checker-size": `${16 / scale.value}px`,
   width: `${pageWidth.value}px`,
   height: `${naturalHeight.value}px`,
 }));
@@ -368,6 +374,11 @@ function changeZoomAtPointer(
     y: clientY - bounds.top - bounds.height / 2,
   };
   changeZoomAroundAnchor(multiplier, anchor);
+}
+
+function setBackground(value: ViewerBackground): void {
+  background.value = value;
+  writeViewerBackground(localStorage, value);
 }
 
 function rotateClockwise(): void {
@@ -628,7 +639,8 @@ function endDrag(event: PointerEvent): void {
 function returnPointerFocusToViewer(event: MouseEvent): void {
   // Keyboard and assistive-technology activations keep focus on the button.
   if (event.detail === 0 || !(event.target instanceof Element)) return;
-  if (!event.target.closest("button:enabled")) return;
+  const button = event.target.closest("button:enabled");
+  if (!button || button.hasAttribute("aria-haspopup")) return;
   root.value?.focus({ preventScroll: true });
 }
 
@@ -643,7 +655,7 @@ function handleKeydown(event: KeyboardEvent): void {
   if (eventTarget instanceof Element && eventTarget.closest(".dialog-backdrop"))
     return;
 
-  if (eventTarget instanceof Element && eventTarget.closest(".image-translation-menu")) return;
+  if (eventTarget instanceof Element && eventTarget.closest(".viewer-toolbar-menu")) return;
   if (regionOcrActive.value && event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
@@ -847,48 +859,23 @@ onBeforeUnmount(() => {
         @zoom="changeZoom"
         @set-mode="setZoomMode"
       />
-      <button
-        type="button"
-        aria-label="반쪽 보기"
-        title="가로 이미지를 한쪽씩 보기"
-        :class="{ 'is-pressed': halfPages }"
-        :aria-pressed="halfPages"
-        @click="togglePageMode"
-      >
-        <SvgIcon name="half-page" :size="20" />
-        <span class="image-viewer__button-label">반쪽 보기</span>
-      </button>
-      <button
-        v-if="halfPages"
-        type="button"
-        aria-label="오른쪽부터 읽기"
-        :aria-pressed="rightFirst"
-        :title="rightFirst ? '오른쪽부터 읽는 중 · 왼쪽부터 읽기로 변경' : '왼쪽부터 읽는 중 · 오른쪽부터 읽기로 변경'"
-        @click="toggleReadingDirection"
-      >
-        <SvgIcon :name="rightFirst ? 'arrow-left' : 'arrow-right'" :size="18" />
-        <span class="image-viewer__button-label">{{ rightFirst ? '오른쪽부터' : '왼쪽부터' }}</span>
-      </button>
       <span class="image-viewer__separator" />
-      <button
-        type="button"
-        :title="`${imageEnhancementButtonLabel} (E)`"
-        :aria-label="imageEnhancementButtonLabel"
-        :aria-pressed="imageEnhancementActive"
-        :class="{ 'is-pressed': imageEnhancementActive }"
-        :disabled="!currentItem || imageFailed || !imageEnhancementSupported"
-        @click="toggleImageEnhancement"
-      >
-        <SvgIcon
-          :name="imageEnhancementActive ? 'blur-on' : 'blur-off'"
-          :size="20"
-        />
-        <span class="image-viewer__button-label">화질 개선</span>
-      </button>
+      <ImageViewMenu
+        :enhancement-active="imageEnhancementActive"
+        :enhancement-disabled="!currentItem || imageFailed || !imageEnhancementSupported"
+        :enhancement-label="imageEnhancementButtonLabel"
+        :half-pages="halfPages"
+        :right-first="rightFirst"
+        :background="background"
+        @rotate="rotateClockwise"
+        @toggle-enhancement="toggleImageEnhancement"
+        @toggle-half-pages="togglePageMode"
+        @toggle-reading-direction="toggleReadingDirection"
+        @set-background="setBackground"
+      />
       <ImageTranslationMenu
         v-if="translationEnabled"
         :key="currentId"
-        :viewer="root"
         :disabled="translationMenuDisabled"
         :title="translationDisabled ? '폴더 일괄 번역이 진행 중입니다.' : 'OCR 메뉴 (텍스트 추출 및 번역)'"
         :has-result="hasTranslationResult"
@@ -899,15 +886,6 @@ onBeforeUnmount(() => {
         @delete="deleteCurrentTranslation"
       />
       <span class="image-viewer__separator" />
-      <button
-        type="button"
-        title="시계 방향으로 회전 (R)"
-        aria-label="시계 방향으로 회전"
-        @click="rotateClockwise"
-      >
-        <SvgIcon name="rotate" :size="20" />
-        <span class="image-viewer__button-label">회전</span>
-      </button>
       <button
         v-if="slideshowPreference.enabled"
         type="button"
@@ -971,6 +949,7 @@ onBeforeUnmount(() => {
         v-if="currentItem && !imageFailed"
         ref="pageElement"
         class="image-viewer__page"
+        :data-background="background"
         :class="{ 'is-initial-ready': initialImageReady, 'is-split': side }"
         :style="pageStyle"
       >
@@ -1095,11 +1074,14 @@ onBeforeUnmount(() => {
 
 <style lang="scss">
 .image-viewer {
+  --viewer-background-light: #fff;
+  --viewer-background-dark: #252525;
+  --viewer-background-checkerboard: repeating-conic-gradient(#bcbcbc 0 25%, #dedede 0 50%) 0 0 / 16px 16px;
   position: fixed;
   z-index: 100;
   inset: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   color: #f1f1f1;
   background: #111;
   outline: 0;
@@ -1119,20 +1101,14 @@ onBeforeUnmount(() => {
     container-type: inline-size;
     container-name: imageViewerToolbar;
 
-    @container imageViewerToolbar (max-width: 1000px) {
-      .image-viewer__button-label,
-      .image-zoom-controls__label {
-        display: none;
-      }
-    }
-
     button {
+      --toolbar-button-padding: 9px;
       display: inline-flex;
       gap: 4px;
       align-items: center;
       justify-content: center;
       height: 29px;
-      padding: 3px 9px;
+      padding: 3px var(--toolbar-button-padding);
       font: inherit;
       color: inherit;
       background: var(--color-face);
@@ -1141,7 +1117,7 @@ onBeforeUnmount(() => {
 
       &:active,
       &.is-pressed {
-        padding: 4px 8px 2px 10px;
+        padding: 4px calc(var(--toolbar-button-padding) - 1px) 2px calc(var(--toolbar-button-padding) + 1px);
         background: var(--color-pressed);
         border-color: var(--border-pressed);
       }
@@ -1167,6 +1143,13 @@ onBeforeUnmount(() => {
     margin: 2px 4px;
     background: var(--color-shadow);
     box-shadow: 1px 0 var(--color-light);
+  }
+
+  @container imageViewerToolbar (max-width: 1000px) {
+    &__button-label { display: none; }
+    &__toolbar button { --toolbar-button-padding: clamp(3px, 0.8cqi, 9px); }
+    &__toolbar strong { min-width: 4ch; }
+    &__separator { margin-inline: 1px; }
   }
 
   &__stage {
@@ -1199,6 +1182,14 @@ onBeforeUnmount(() => {
     opacity: 0;
     will-change: transform;
 
+    &[data-background="checkerboard"] {
+      background: var(--viewer-background-checkerboard);
+      background-size: var(--viewer-checker-size) var(--viewer-checker-size);
+    }
+
+    &[data-background="light"] { background: var(--viewer-background-light); }
+    &[data-background="dark"] { background: var(--viewer-background-dark); }
+
     &.is-split {
       overflow: hidden;
     }
@@ -1221,7 +1212,7 @@ onBeforeUnmount(() => {
       box-shadow: 0 4px 28px rgb(0 0 0 / 55%);
 
       &.is-webgl-source {
-        visibility: hidden;
+        opacity: 0;
       }
 
       &.is-css-enhanced {
