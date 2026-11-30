@@ -23,6 +23,7 @@ const progressPercent = computed(() => {
   if (completed === undefined || total === undefined || total <= 0) return undefined
   return Math.min(100, Math.max(0, Math.round(completed / total * 100)))
 })
+const awaitingTranslation = computed(() => props.progress.phase === 'awaiting-translation')
 </script>
 
 <template>
@@ -45,21 +46,21 @@ const progressPercent = computed(() => {
       {{ progressPercent }}%
     </span>
     <div class="image-translation-status__actions">
-      <button v-if="processing" class="action-button" type="button" @click="emit('cancel')">
+      <button v-if="processing || awaitingTranslation" class="action-button" type="button" @click="emit('cancel')">
         취소
       </button>
       <button v-if="progress.phase === 'error'" class="action-button" type="button" @click="emit('retry')">
         다시 시도
       </button>
       <button
-        v-if="progress.phase === 'awaiting-translation'"
+        v-if="awaitingTranslation"
         class="action-button"
         type="button"
         @click="emit('continue')"
       >
         번역 계속
       </button>
-      <button v-if="!processing" class="action-button" type="button" @click="emit('close')">
+      <button v-if="!processing && !awaitingTranslation" class="action-button" type="button" @click="emit('close')">
         닫기
       </button>
     </div>

@@ -62,8 +62,8 @@ watch(
 <template>
   <div class="translation-engine-settings">
     <p class="translation-engine-settings__note">
-      개별·일괄 번역에 적용됩니다. 저장된 결과는 유지되며 다른 OCR이나 번역기를
-      적용하려면 다시 번역하세요.
+      OCR 엔진은 텍스트 추출과 이미지 번역에 사용합니다. 번역기 선택은 개별·일괄 번역에 적용됩니다.
+      저장된 번역에 새 설정을 적용하려면 다시 번역하세요.
     </p>
     <template v-if="engine === 'apple' || ocrEngine === 'apple-vision'">
       <p class="translation-engine-settings__description">
@@ -76,7 +76,7 @@ watch(
         두 모델 모두 기기에서 번역을 처리합니다.
       </p>
       <p v-if="ocrEngine === 'apple-vision'" class="translation-engine-settings__description">
-        macOS Vision이 기기에서 글자를 인식합니다. 말풍선·영역 감지는 기존 모델을 사용하며, 번역기는 별도로 선택할 수 있습니다.
+        macOS Vision이 기기에서 글자를 인식합니다. 이미지 번역 시 말풍선과 글자 위치는 영역 감지 모델이 찾습니다.
       </p>
       <div class="translation-engine-settings__connection">
         <strong

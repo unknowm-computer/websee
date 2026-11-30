@@ -15,6 +15,7 @@ import type {
   ImageTranslationWorkerRequest,
   ImageTranslationWorkerResponse,
   RecognizedTextRegion,
+  RecognizeSelectionRequest,
 } from '@/types/imageTranslation'
 
 interface WorkerScope {
@@ -146,7 +147,8 @@ async function recognizeRegions(
   return regions
 }
 
-async function analyzeImage({ requestId, file, ocrEngine }: AnalyzeImageRequest): Promise<void> {
+async function analyzeImage(request: AnalyzeImageRequest | RecognizeSelectionRequest): Promise<void> {
+  const { requestId } = request
   if (modelIdleTimer !== undefined) clearTimeout(modelIdleTimer)
   modelIdleTimer = undefined
   activeController?.abort()
@@ -159,9 +161,9 @@ async function analyzeImage({ requestId, file, ocrEngine }: AnalyzeImageRequest)
   try {
     postProgress(requestId, {
       phase: 'preparing',
-      message: '이미지 번역을 준비하는 중입니다.',
+      message: request.type === 'recognize-selection' ? '선택한 영역의 글자를 확인하는 중입니다.' : '이미지 번역을 준비하는 중입니다.',
     })
-    bitmap = await createImageBitmap(file)
+    bitmap = request.type === 'recognize-selection' ? request.bitmap : await createImageBitmap(request.file)
     assertActive(requestId)
 
     const layoutDetector = await getDetector(requestId, activeController.signal)
@@ -171,7 +173,7 @@ async function analyzeImage({ requestId, file, ocrEngine }: AnalyzeImageRequest)
     })
     const candidates = await layoutDetector.detect(bitmap)
     assertActive(requestId)
-    if (ocrEngine === 'apple-vision') {
+    if (request.type === 'analyze-image' && request.ocrEngine === 'apple-vision') {
       workerScope.postMessage({
         type: 'detection-result',
         requestId,
@@ -180,6 +182,11 @@ async function analyzeImage({ requestId, file, ocrEngine }: AnalyzeImageRequest)
         candidates,
       })
       return
+    }
+    // 수동 선택은 감지기가 놓친 한 줄이나 말풍선도 OCR에 직접 전달합니다.
+    if (request.type === 'recognize-selection' && !candidates.length) {
+      const bounds = { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
+      candidates.push({ id: 'selection', kind: 'free-text', bounds, cropBounds: bounds, detectionScore: 0 })
     }
     const regions = await recognizeRegions(
       requestId,
@@ -231,7 +238,7 @@ function disposeModels(): void {
 
 workerScope.onmessage = (event): void => {
   const message = event.data
-  if (message.type === 'analyze-image') {
+  if (message.type === 'analyze-image' || message.type === 'recognize-selection') {
     if (analysisRunning) {
       cancelledRequests.add(activeRequestId)
       activeController?.abort()

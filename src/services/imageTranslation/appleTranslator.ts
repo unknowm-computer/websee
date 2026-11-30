@@ -5,7 +5,7 @@ import type { AppleTranslationModel } from '@/types/translationEngine'
 import type { ImageTranslationProgress, ImageTranslationRegion, RecognizedTextRegion } from '@/types/imageTranslation'
 
 const HOST_NAME = 'com.websee.translation'
-const HOST_ERROR = 'macOS 도우미에 연결하지 못했습니다. 옵션 → 이미지 번역의 설치 안내를 확인해주세요.'
+const HOST_ERROR = 'macOS 도우미에 연결하지 못했습니다. 옵션 → OCR에서 macOS 도우미 설치 안내를 확인해 주세요.'
 
 interface HostMessage {
   type: 'result' | 'progress' | 'error'

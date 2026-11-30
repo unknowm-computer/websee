@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowReactive, shallowRef } from 'vue'
 
 import {
   isTranslationImmediatelyAvailable,
@@ -21,6 +21,11 @@ import type { MediaItem } from '@/types/media'
 const RESULT_CACHE_LIMIT = 8
 const WORKER_IDLE_TERMINATE_MS = 120_000
 const NOTICE_DURATION_MS = 4500
+
+interface CachedTranslation {
+  result: ImageTranslationResult
+  saved: boolean
+}
 
 interface PendingTranslation {
   imageHeight: number
@@ -50,11 +55,13 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     phase: 'idle',
     message: '',
   })
-  const result = ref<ImageTranslationResult>()
+  const currentResult = shallowRef<CachedTranslation>()
+  const result = computed(() => currentResult.value?.result)
+  const hasSavedResult = computed(() => currentResult.value?.saved ?? false)
   const overlayVisible = ref(false)
   const statusVisible = ref(false)
   const notice = ref('')
-  const resultCache = new Map<string, ImageTranslationResult>()
+  const resultCache = new Map<string, CachedTranslation>()
   const resultCacheOrder: string[] = []
   const destroyedLanguageDetectors = new WeakSet<LanguageDetectorInstance>()
   let worker: Worker | undefined
@@ -135,8 +142,10 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     return worker
   }
 
-  function cacheResult(nextResult: ImageTranslationResult): void {
-    resultCache.set(nextResult.itemId, nextResult)
+  function cacheResult(nextResult: ImageTranslationResult): CachedTranslation {
+    const entry = resultCache.get(nextResult.itemId) ?? shallowReactive({ result: nextResult, saved: false })
+    entry.result = nextResult
+    resultCache.set(nextResult.itemId, entry)
     const previousIndex = resultCacheOrder.indexOf(nextResult.itemId)
     if (previousIndex >= 0) resultCacheOrder.splice(previousIndex, 1)
     resultCacheOrder.push(nextResult.itemId)
@@ -145,6 +154,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       const oldestId = resultCacheOrder.shift()
       if (oldestId) resultCache.delete(oldestId)
     }
+    return entry
   }
 
   function removeCachedResult(itemId: string): void {
@@ -202,8 +212,8 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
         imageHeight: pending.imageHeight,
         regions,
       }
-      cacheResult(nextResult)
-      result.value = nextResult
+      const entry = cacheResult(nextResult)
+      currentResult.value = entry
       syncOverlayVisibility(nextResult)
       statusVisible.value = false
       progress.value = {
@@ -221,11 +231,12 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       if (pending.persistResult && options.saveResult) {
         try {
           await options.saveResult(pending.item, nextResult)
-          if (currentItemId === pending.itemId) {
+          entry.saved = true
+          if (currentResult.value === entry && entry.result === nextResult) {
             showNotice(`${progress.value.message} 번역 결과를 원본 폴더에 저장했습니다.`)
           }
         } catch {
-          if (currentItemId === pending.itemId) {
+          if (currentResult.value === entry && entry.result === nextResult) {
             showNotice(`${progress.value.message} 번역 결과는 저장하지 못했습니다.`)
           }
         }
@@ -358,10 +369,10 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       if (progress.value.phase !== 'preparing') return
       statusVisible.value = false
       const cached = currentItemId ? resultCache.get(currentItemId) : undefined
-      result.value = cached
-      syncOverlayVisibility(cached)
+      currentResult.value = cached
+      syncOverlayVisibility()
       progress.value = cached
-        ? { phase: 'complete', message: `${cached.regions.length}개 영역의 번역 결과` }
+        ? { phase: 'complete', message: `${cached.result.regions.length}개 영역의 번역 결과` }
         : { phase: 'idle', message: '' }
       return
     }
@@ -374,10 +385,10 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     terminateWorker()
     statusVisible.value = false
     const cached = currentItemId ? resultCache.get(currentItemId) : undefined
-    result.value = cached
-    syncOverlayVisibility(cached)
+    currentResult.value = cached
+    syncOverlayVisibility()
     progress.value = cached
-      ? { phase: 'complete', message: `${cached.regions.length}개 영역의 번역 결과` }
+      ? { phase: 'complete', message: `${cached.result.regions.length}개 영역의 번역 결과` }
       : { phase: 'idle', message: '' }
   }
 
@@ -393,8 +404,9 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
   }
 
   function applySavedResult(savedResult: ImageTranslationResult): void {
-    cacheResult(savedResult)
-    result.value = savedResult
+    const entry = cacheResult(savedResult)
+    entry.saved = true
+    currentResult.value = entry
     syncOverlayVisibility(savedResult)
     statusVisible.value = false
     progress.value = {
@@ -414,11 +426,11 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     currentItemId = itemId
     dismissNotice()
     const cached = itemId ? resultCache.get(itemId) : undefined
-    result.value = cached
-    syncOverlayVisibility(cached)
+    currentResult.value = cached
+    syncOverlayVisibility()
     statusVisible.value = false
     progress.value = cached
-      ? { phase: 'complete', message: `${cached.regions.length}개 영역의 번역 결과` }
+      ? { phase: 'complete', message: `${cached.result.regions.length}개 영역의 번역 결과` }
       : { phase: 'idle', message: '' }
 
     if (!cached && item) {
@@ -513,20 +525,6 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     startAnalysis(item, persistResult)
   }
 
-  function toggle(item: MediaItem): void {
-    if (pendingTranslation?.itemId === item.id) {
-      continueTranslation()
-      return
-    }
-
-    if (processing.value) {
-      cancel()
-      return
-    }
-
-    void start(item)
-  }
-
   function toggleOverlay(): void {
     if (!result.value?.regions.length) return
     overlayPreferredVisible = !overlayPreferredVisible
@@ -544,7 +542,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       removeCachedResult(item.id)
       if (currentItemId !== item.id) return
 
-      result.value = undefined
+      currentResult.value = undefined
       overlayVisible.value = false
       statusVisible.value = false
       progress.value = { phase: 'idle', message: '' }
@@ -568,6 +566,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     cancel()
     dismissNotice()
     terminateWorker()
+    currentResult.value = undefined
     resultCache.clear()
     resultCacheOrder.length = 0
   }
@@ -575,18 +574,20 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
   onBeforeUnmount(dispose)
 
   return {
+    cancel,
     continueTranslation,
     deleteResult,
     dismissNotice,
     dismissStatus,
+    hasSavedResult,
     notice,
     overlayVisible,
     processing,
     progress,
     result,
     selectItem,
+    start,
     statusVisible,
-    toggle,
     toggleOverlay,
   }
 }

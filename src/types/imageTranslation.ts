@@ -60,6 +60,12 @@ export interface AnalyzeImageRequest {
   ocrEngine: OcrEngineId
 }
 
+export interface RecognizeSelectionRequest {
+  type: 'recognize-selection'
+  requestId: number
+  bitmap: ImageBitmap
+}
+
 export interface CancelImageAnalysisRequest {
   type: 'cancel'
   requestId: number
@@ -71,6 +77,7 @@ export interface DisposeImageAnalysisRequest {
 
 export type ImageTranslationWorkerRequest =
   | AnalyzeImageRequest
+  | RecognizeSelectionRequest
   | CancelImageAnalysisRequest
   | DisposeImageAnalysisRequest
 

@@ -35,15 +35,18 @@ describe('image analysis OCR selection', () => {
     cropBounds: { x: 9, y: 19, width: 82, height: 32 },
   }
 
-  async function start(ocrEngine: 'baberu' | 'apple-vision') {
+  async function start(ocrEngine: 'baberu' | 'apple-vision' | 'selection', candidates: TextRegionCandidate[] = [candidate]) {
     const bitmap = { width: 100, height: 200, close: vi.fn() }
     const postMessage = vi.fn<(message: ImageTranslationWorkerResponse) => void>()
     scope = { onmessage: null, postMessage }
     vi.stubGlobal('self', scope)
     vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap))
-    mocks.detect.mockResolvedValue([candidate])
+    mocks.detect.mockResolvedValue(candidates)
     await import('@/services/imageTranslation/imageTranslation.worker')
-    scope.onmessage?.({ data: { type: 'analyze-image', requestId: 1, file: new File([], 'test.png'), ocrEngine } })
+    const data: ImageTranslationWorkerRequest = ocrEngine === 'selection'
+      ? { type: 'recognize-selection', requestId: 1, bitmap: bitmap as ImageBitmap }
+      : { type: 'analyze-image', requestId: 1, file: new File([], 'test.png'), ocrEngine }
+    scope.onmessage?.({ data })
     await vi.waitFor(() => expect(postMessage.mock.calls.some(([message]) => message.type === 'result' || message.type === 'detection-result')).toBe(true))
     return { postMessage, bitmap }
   }
@@ -65,5 +68,17 @@ describe('image analysis OCR selection', () => {
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'result', regions: [{
       id: candidate.id, kind: candidate.kind, bounds: candidate.bounds, detectionScore: candidate.detectionScore, sourceText: 'Browser text',
     }] }))
+  })
+
+  it('recognizes the selected crop directly when no layout candidate was detected', async () => {
+    const recognize = vi.fn(async () => 'Unboxed text')
+    mocks.createOcr.mockResolvedValue({ recognize, release: vi.fn() })
+    const { postMessage, bitmap } = await start('selection', [])
+    expect(createImageBitmap).not.toHaveBeenCalled()
+    expect(recognize).toHaveBeenCalledWith(bitmap, { x: 0, y: 0, width: bitmap.width, height: bitmap.height }, true)
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'result', regions: [expect.objectContaining({ sourceText: 'Unboxed text' })],
+    }))
+    expect(bitmap.close).toHaveBeenCalledOnce()
   })
 })

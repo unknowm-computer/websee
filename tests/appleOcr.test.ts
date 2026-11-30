@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
+import { extractRegionText } from '@/services/imageTranslation/extractRegionText'
 import { ImageTranslationRunner } from '@/services/imageTranslation/imageTranslationRunner'
 import type { TextRegionCandidate } from '@/types/imageTranslation'
 
@@ -43,14 +44,22 @@ function mockNativeHost(respond: (request: Record<string, unknown>) => unknown) 
 
 function mockImage() {
   const bitmap = { width: 200, height: 100, close: vi.fn() }
+  const draw = vi.fn()
+  const closeCrop = vi.fn()
   const convert = vi.fn(async () => new Blob(['test-image'], { type: 'image/jpeg' }))
+  vi.stubGlobal('Image', class {
+    naturalWidth = 200
+    naturalHeight = 100
+    decode = vi.fn(async () => undefined)
+  })
   vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap))
   vi.stubGlobal('OffscreenCanvas', class {
     constructor(readonly width: number, readonly height: number) {}
-    getContext() { return { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn() } }
+    getContext() { return { fillStyle: '', fillRect: vi.fn(), drawImage: draw } }
+    transferToImageBitmap() { return { width: this.width, height: this.height, close: closeCrop } }
     convertToBlob = convert
   })
-  return { bitmap, convert }
+  return { bitmap, convert, draw, closeCrop }
 }
 
 afterEach(() => {
@@ -97,7 +106,6 @@ describe('macOS Vision OCR', () => {
     mockNativeHost(() => ({ type: 'result', value: [] }))
     await expect(recognizeAppleRegions(new File([], 'test.png'), [candidate], vi.fn(), new AbortController().signal)).rejects.toThrow('영역과 일치')
   })
-
   it('disconnects native OCR when cancelled', async () => {
     mockImage()
     const { requests, ports } = mockNativeHost(() => undefined)
@@ -153,5 +161,46 @@ describe('macOS Vision OCR', () => {
     } finally {
       runner.dispose()
     }
+  })
+})
+
+describe('manual region text extraction', () => {
+  it('sends only the selected pixels to Vision and returns the original line breaks', async () => {
+    const { draw, closeCrop } = mockImage()
+    const { requests } = mockNativeHost(request => ({
+      type: 'result', value: request.operation === 'ping' ? 'websee-translation-v3' : [' First line\nSecond line '],
+    }))
+    const result = await extractRegionText(new File([], 'page.png'), { x: 9.5, y: 60, width: 40, height: 70 },
+      'apple-vision', new AbortController().signal)
+    expect(result).toBe('First line\nSecond line')
+    expect(draw).toHaveBeenNthCalledWith(1, expect.anything(), 9, 60, 41, 40, 0, 0, 41, 40)
+    expect(requests.map(request => request.operation)).toEqual(['ping', 'ocr'])
+    expect(requests[1].ocr).toMatchObject({ crops: [{ x: 0, y: 0, width: 1, height: 1 }] })
+    expect(closeCrop).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a selection outside the image before starting Baberu', async () => {
+    const { draw } = mockImage()
+    const worker = vi.fn()
+    vi.stubGlobal('Worker', worker)
+    await expect(extractRegionText(new File([], 'page.png'), { x: 200, y: 0, width: 2, height: 20 },
+      'baberu', new AbortController().signal)).rejects.toThrow('영역을 선택')
+    expect(draw).not.toHaveBeenCalled()
+    expect(worker).not.toHaveBeenCalled()
+  })
+
+  it('terminates a pending manual Baberu extraction on cancellation', async () => {
+    const { closeCrop } = mockImage()
+    const post = vi.fn()
+    const terminate = vi.fn()
+    vi.stubGlobal('Worker', class { postMessage = post; terminate = terminate })
+    const controller = new AbortController()
+    const result = extractRegionText(new File([], 'page.png'), candidate.cropBounds, 'baberu', controller.signal)
+    await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+    expect(post.mock.calls[0][0]).toMatchObject({ type: 'recognize-selection', bitmap: { width: 120, height: 80 } })
+    controller.abort()
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+    expect(terminate).toHaveBeenCalledOnce()
+    expect(closeCrop).toHaveBeenCalledOnce()
   })
 })

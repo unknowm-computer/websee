@@ -270,6 +270,9 @@ export async function loadTranslationSidecar(
   target: TranslationSidecarTarget,
   item: MediaItem,
 ): Promise<ImageTranslationResult | undefined> {
+  // A refresh or a re-open can read the same sidecar while the last result is still being written.
+  const pendingWrite = writeQueues.get(target.directoryHandle)?.get(getSidecarFileName(target))
+  if (pendingWrite) await pendingWrite.catch(() => undefined)
   const document = await readDocument(target)
   if (!document || !sourceMatches(document.source, target.sourceItem)) return undefined
 

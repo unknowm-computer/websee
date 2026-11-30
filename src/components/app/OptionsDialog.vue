@@ -169,7 +169,7 @@ async function refreshCachedData(): Promise<void> {
     modelMessage.value =
       error instanceof Error
         ? error.message
-        : "저장된 이미지 번역 모델을 확인하지 못했습니다.";
+        : "저장된 영역 감지·OCR 모델을 확인하지 못했습니다.";
   } finally {
     modelLoading.value = false;
   }
@@ -183,13 +183,13 @@ async function clearModelData(): Promise<void> {
   try {
     await clearCachedTranslationModelData();
     cachedData.value = { bytes: 0, count: 0 };
-    modelMessage.value = "다운로드한 이미지 번역 모델을 삭제했습니다.";
+    modelMessage.value = "다운로드한 영역 감지·OCR 모델을 삭제했습니다.";
   } catch (error) {
     modelFailed.value = true;
     modelMessage.value =
       error instanceof Error
         ? error.message
-        : "이미지 번역 모델을 삭제하지 못했습니다.";
+        : "영역 감지·OCR 모델을 삭제하지 못했습니다.";
   } finally {
     modelClearing.value = false;
   }
@@ -314,11 +314,11 @@ onMounted(() => {
         </div>
       </section>
 
-      <section aria-labelledby="translation-title">
-        <h2 id="translation-title">이미지 번역</h2>
+      <section aria-labelledby="ocr-title">
+        <h2 id="ocr-title">OCR</h2>
         <p>
-          기능을 사용하면 이미지 뷰어의 번역 버튼과 메인 툴바의 일괄 번역
-          버튼을 표시합니다.
+          이미지 뷰어의 OCR 메뉴에서 선택한 영역의 글자를 추출하거나 이미지 속 글자를 한국어로 번역할 수 있습니다.
+          여러 이미지를 한 번에 번역하려면 메인 툴바의 일괄 번역을 사용하세요.
         </p>
         <div class="options-dialog__feature-settings translation-setting">
           <label class="options-dialog__feature-toggle">
@@ -327,13 +327,13 @@ onMounted(() => {
               :checked="translationEnabled"
               @change="setTranslationEnabled"
             />
-            <span>이미지 번역 기능 사용</span>
+            <span>OCR 기능 사용</span>
           </label>
           <label
             v-if="translationEnabled && macosPlatform"
             class="options-dialog__select-setting"
           >
-            <span>OCR</span>
+            <span>OCR 엔진</span>
             <select :value="ocrEngine" :disabled="translationBusy" @change="setOcrEngine">
               <option value="baberu">기본 (Baberu)</option>
               <option value="apple-vision">macOS Vision</option>
@@ -365,15 +365,14 @@ onMounted(() => {
           v-if="translationEnabled && macosPlatform && translationBusy"
           class="options-dialog__note"
         >
-          일괄 번역을 마친 후 OCR과 번역기를 변경할 수 있습니다.
+          일괄 번역을 마친 후 OCR 엔진과 번역기를 변경할 수 있습니다.
         </p>
         <h3>영역 감지·OCR 모델 데이터</h3>
         <p>
-          최초 번역 시 내려받은 영역 감지·OCR 모델을 이 브라우저에 보관합니다.
-          전체 크기는 약
-          {{ formatBytes(IMAGE_TRANSLATION_MODEL_TOTAL_BYTES) }}입니다.
+          글자 인식에 필요한 모델은 처음 사용할 때 내려받아 이 브라우저에 보관합니다.
+          영역 감지 모델과 Baberu OCR 모델을 모두 받으면 약 {{ formatBytes(IMAGE_TRANSLATION_MODEL_TOTAL_BYTES) }}입니다.
           <template v-if="macosPlatform">
-            macOS Vision을 선택하면 영역 감지 모델만 사용하며 Baberu OCR 모델은 내려받지 않습니다.
+            macOS Vision은 선택한 영역의 글자를 직접 인식하며, 이미지 번역에만 영역 감지 모델을 사용합니다.
           </template>
         </p>
         <div class="options-dialog__status">
@@ -396,7 +395,7 @@ onMounted(() => {
           {{ modelMessage }}
         </p>
         <p class="options-dialog__note">
-          삭제 후 이미지 번역을 다시 사용하면 필요한 모델을 다시 내려받습니다.
+          모델을 삭제하면 다음에 글자를 추출하거나 번역할 때 필요한 모델을 다시 내려받습니다.
         </p>
       </section>
     </div>

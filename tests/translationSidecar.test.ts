@@ -129,13 +129,14 @@ describe('translation sidecar', () => {
       sourceItem: item,
     }
 
-    await saveTranslationSidecar(target, item, createResult(item.id, '안녕하세요'))
+    const saving = saveTranslationSidecar(target, item, createResult(item.id, '안녕하세요'))
 
     const reopenedItem = { ...item, id: 'image:reopened' }
     const restored = await loadTranslationSidecar(
       { ...target, sourceItem: reopenedItem },
       reopenedItem,
     )
+    await saving
     expect(restored?.itemId).toBe('image:reopened')
     expect(restored?.regions[0].translatedText).toBe('안녕하세요')
     expect(directory.directories.get('.websee')?.files.has('001.jpg.json')).toBe(true)
