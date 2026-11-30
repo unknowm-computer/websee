@@ -12,11 +12,12 @@ interface ExtensionManifest {
 }
 
 describe('extension content security policy', () => {
-  it('allows the nonce used by CodeMirror generated styles', () => {
+  it('loads styles and fonts locally and allows CodeMirror generated styles', () => {
     const manifestPath = fileURLToPath(new URL('../public/manifest.json', import.meta.url))
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ExtensionManifest
 
-    expect(manifest.content_security_policy.extension_pages)
-      .toContain(`style-src 'self' 'nonce-${CODEMIRROR_CSP_NONCE}'`)
+    const directives = manifest.content_security_policy.extension_pages.split(';').map(rule => rule.trim())
+    expect(directives).toContain(`style-src 'self' 'nonce-${CODEMIRROR_CSP_NONCE}'`)
+    expect(directives).toContain("font-src 'self'")
   })
 })
