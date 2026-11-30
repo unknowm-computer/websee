@@ -40,7 +40,7 @@ const mode = ref<ImageConversionJob['mode']>('convert')
 const format = ref<ImageConversionOptions['format']>(hasSvg.value ? 'png' : canKeepFormat.value ? 'original' : 'webp')
 const sizeMode = ref<ImageConversionOptions['resize']['mode']>('original')
 const percent = ref(50)
-const quality = ref(90)
+const quality = ref(80)
 const background = ref('#ffffff')
 const withoutEnlargement = ref(!onlySvg.value)
 const lastAxis = ref<'width' | 'height'>('width')
@@ -52,6 +52,11 @@ const usesQuality = computed(() => format.value === 'original'
   : format.value === 'jpeg' || format.value === 'webp')
 const usesBackground = computed(() => format.value === 'jpeg' &&
   sourceTypes.value.some(type => type !== 'image/jpeg'))
+
+function editQuality(event: Event): void {
+  const input = event.currentTarget as HTMLInputElement
+  if (input.validity.valid) quality.value = input.valueAsNumber
+}
 
 function pixelValue(axis: 'width' | 'height'): number | undefined {
   const value = axis === 'width' ? pixelWidth.value : pixelHeight.value
@@ -157,13 +162,16 @@ function sizeChange(original: number, output: number): string {
                 <option value="webp">WebP</option>
               </select>
             </label>
-            <label v-if="usesQuality" class="image-conversion-dialog__field">
-              <span>품질</span>
+            <div v-if="usesQuality" class="image-conversion-dialog__field">
+              <label :for="`${formId}-quality`">품질</label>
               <span class="image-conversion-dialog__range">
-                <input v-model.number="quality" type="range" min="1" max="100" />
-                <span>{{ quality }}%</span>
+                <input :id="`${formId}-quality`" v-model.number="quality" type="range" min="1" max="100" :aria-valuetext="`${quality}%`" />
+                <label class="image-conversion-dialog__quality-value">
+                  <input :value="quality" type="number" min="1" max="100" step="1" required aria-label="품질 직접 입력 (%)" @input="editQuality" />
+                  %
+                </label>
               </span>
-            </label>
+            </div>
             <label v-if="usesBackground" class="image-conversion-dialog__field">
               <span>투명 영역 배경색</span>
               <input v-model="background" type="color" />
@@ -335,8 +343,14 @@ function sizeChange(original: number, output: number): string {
 
   &__range {
     min-width: 0;
-    input { width: min(26vw, 130px); }
-    span { min-width: 3.5em; text-align: end; }
+    input[type='range'] { min-width: 0; width: min(26vw, 130px); }
+  }
+
+  &__quality-value {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    input[type='number'] { width: 4em; text-align: end; }
   }
 
   &__dimensions {
