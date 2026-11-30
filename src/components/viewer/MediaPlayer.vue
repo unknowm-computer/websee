@@ -8,14 +8,16 @@ import { formatBytes, getMediaMimeType } from '@/utils/media'
 
 interface Props {
   item: PlayableItem
+  queue?: readonly PlayableItem[]
   expanded: boolean
   deferPreview: boolean
   loadFile: (item: PlayableItem) => Promise<File>
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { queue: () => [] })
 const emit = defineEmits<{
   (event: 'close'): void
+  (event: 'play-item', item: PlayableItem): void
   (event: 'metadata', item: PlayableItem, media: HTMLMediaElement): void
 }>()
 
@@ -24,11 +26,15 @@ const source = ref('')
 const error = ref('')
 const requested = ref(false)
 const maximized = ref(false)
+const repeatEnabled = ref(false)
+const queueIndex = computed(() => props.expanded ? props.queue.findIndex(item => item.id === props.item.id) : -1)
+const hasQueue = computed(() => queueIndex.value >= 0 && props.queue.length > 1)
+const repeatLabel = computed(() => hasQueue.value ? '목록 반복 재생' : '한 파일 반복 재생')
 const canLoad = computed(() => !props.deferPreview || requested.value)
 const frameProps = computed(() => props.expanded
   ? {
       title: props.item.name,
-      panelClass: `media-player media-player--${props.item.kind}${maximized.value ? ' media-player--maximized' : ''}`,
+      panelClass: `media-player media-player--${props.item.kind}${maximized.value && props.item.kind === 'video' ? ' media-player--maximized' : ''}`,
       closeLabel: '플레이어 닫기',
       closeOnBackdropClick: false,
     }
@@ -45,12 +51,17 @@ function stopPlayer(): void {
 
 watch(() => props.expanded, (expanded) => {
   if (expanded) requested.value = true
-  else maximized.value = false
+  else {
+    maximized.value = false
+    repeatEnabled.value = false
+  }
   if (player.value) {
     position = player.value.ended ? 0 : player.value.currentTime
     stopPlayer()
   }
 }, { immediate: true })
+
+watch(() => props.item.id, () => { requested.value = props.expanded })
 
 watch([() => props.item, canLoad], ([item, allowed], _, onCleanup) => {
   position = 0
@@ -80,16 +91,42 @@ watch([() => props.item, canLoad], ([item, allowed], _, onCleanup) => {
   onCleanup(() => {
     active = false
     window.clearTimeout(timer)
+    if (url && player.value?.src === url) stopPlayer()
     if (url) URL.revokeObjectURL(url)
   })
 }, { immediate: true })
 
-function handleMetadata(event: Event): void {
+function currentMedia(event: Event): HTMLMediaElement | undefined {
   const media = event.currentTarget
-  if (!(media instanceof HTMLMediaElement)) return
+  if (media === player.value && media instanceof HTMLMediaElement && source.value === media.currentSrc) return media
+}
+
+function handleMetadata(event: Event): void {
+  const media = currentMedia(event)
+  if (!media) return
   emit('metadata', props.item, media)
   if (position > 0 && position < media.duration) media.currentTime = position
-  if (props.expanded && media.closest('dialog')?.contains(document.activeElement)) media.focus()
+  if (props.expanded && media.closest('dialog')?.contains(document.activeElement) &&
+      !document.activeElement?.closest('.media-player__queue')) media.focus()
+}
+
+function moveInQueue(offset: -1 | 1): void {
+  if (!hasQueue.value) return
+  const index = queueIndex.value + offset
+  const length = props.queue.length
+  const next = props.queue[repeatEnabled.value ? (index + length) % length : index]
+  if (next) emit('play-item', next)
+}
+
+function handleDurationChange(event: Event): void {
+  const media = currentMedia(event)
+  if (media) emit('metadata', props.item, media)
+}
+
+function handleError(event: Event): void {
+  if (event.currentTarget === player.value && source.value && player.value?.error) {
+    error.value = '이 파일을 재생할 수 없습니다. 지원하지 않는 코덱이거나 파일이 손상되었을 수 있습니다.'
+  }
 }
 
 onBeforeUnmount(stopPlayer)
@@ -123,15 +160,36 @@ onBeforeUnmount(stopPlayer)
       :aria-label="item.name"
       controls
       :autoplay="expanded"
+      :loop="expanded && repeatEnabled && !hasQueue"
       :preload="expanded || item.kind === 'video' ? 'auto' : 'metadata'"
       playsinline
       tabindex="0"
       @loadedmetadata="handleMetadata"
-      @durationchange="emit('metadata', item, $event.currentTarget as HTMLMediaElement)"
-      @error="error = '이 파일을 재생할 수 없습니다. 지원하지 않는 코덱이거나 파일이 손상되었을 수 있습니다.'"
+      @durationchange="handleDurationChange"
+      @ended="currentMedia($event) && moveInQueue(1)"
+      @error="handleError"
     />
     <p v-else class="media-player__message" role="status">파일을 여는 중입니다…</p>
-    <template #actions>{{ item.format }} · {{ formatBytes(item.size) }}</template>
+    <template #actions>
+      <span>{{ item.format }} · {{ formatBytes(item.size) }}</span>
+      <div class="media-player__queue" role="group" :aria-label="hasQueue ? '연속 재생' : '재생 옵션'">
+        <button type="button" class="action-button" :aria-label="repeatLabel" :aria-pressed="repeatEnabled"
+          :title="`${repeatLabel} ${repeatEnabled ? '끄기' : '켜기'}`" @click="repeatEnabled = !repeatEnabled">
+          <SvgIcon name="autorenew" :size="18" />
+        </button>
+        <template v-if="hasQueue">
+          <button type="button" class="action-button" aria-label="이전" title="이전 파일"
+            :disabled="!repeatEnabled && queueIndex === 0" @click="moveInQueue(-1)">
+            <SvgIcon name="arrow-left" :size="20" />
+          </button>
+          <span role="status">{{ queueIndex + 1 }} / {{ queue.length }}</span>
+          <button type="button" class="action-button" aria-label="다음" title="다음 파일"
+            :disabled="!repeatEnabled && queueIndex === queue.length - 1" @click="moveInQueue(1)">
+            <SvgIcon name="arrow-right" :size="20" />
+          </button>
+        </template>
+      </div>
+    </template>
   </component>
 </template>
 
@@ -173,8 +231,31 @@ onBeforeUnmount(stopPlayer)
 
   .app-dialog__footer {
     justify-content: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
     color: var(--color-muted);
     font-size: 12px;
+  }
+
+  &__queue {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+
+    > button {
+      display: grid;
+      place-items: center;
+      min-width: 30px;
+      padding: 3px;
+    }
+
+    > [aria-pressed='true'] {
+      --button-background: var(--color-pressed);
+      --button-color: var(--color-selection);
+      border-color: var(--border-pressed);
+    }
   }
 
   &__controls {

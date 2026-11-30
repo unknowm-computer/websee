@@ -1,123 +1,149 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import SvgIcon from '@/components/common/SvgIcon.vue'
-import type { MediaItem, MediaListColumnKey, MediaListColumnVisibility, MediaSortKey } from '@/types/media'
-import { formatBytes, getExtension, isPlayableItem } from '@/utils/media'
+import FileItemCheckbox from "@/components/common/FileItemCheckbox.vue";
+import SvgIcon from "@/components/common/SvgIcon.vue";
+import type {
+  MediaItem,
+  MediaListColumnKey,
+  MediaListColumnVisibility,
+  MediaSortKey,
+} from "@/types/media";
+import {
+  formatBytes,
+  getExtension,
+  isCheckableItem,
+  isPlayableItem,
+} from "@/utils/media";
 
 interface Props {
-  items: MediaItem[]
-  columns: MediaListColumnVisibility
-  sortKey: MediaSortKey
-  sortAscending: boolean
-  selectedId?: string
+  items: MediaItem[];
+  columns: MediaListColumnVisibility;
+  sortKey: MediaSortKey;
+  sortAscending: boolean;
+  selectedId?: string;
+  showCheckboxes: boolean;
+  checkedIds: ReadonlySet<string>;
+  checkableCount: number;
 }
 
-const props = defineProps<Props>()
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
-  (event: 'select', id: string): void
-  (event: 'open', id: string): void
-  (event: 'set-sort', key: MediaSortKey): void
-  (event: 'request-dimensions', item: MediaItem): void
-}>()
+  (event: "check", id: string, checked: boolean): void;
+  (event: "check-all", checked: boolean): void;
+  (event: "select", id: string): void;
+  (event: "open", id: string): void;
+  (event: "set-sort", key: MediaSortKey): void;
+  (event: "request-dimensions", item: MediaItem): void;
+}>();
 
-const ROW_HEIGHT = 29
-const OVERSCAN = 8
-const NAME_COLUMN_MIN_WIDTH = 300
+const ROW_HEIGHT = 29;
+const OVERSCAN = 8;
+const NAME_COLUMN_MIN_WIDTH = 300;
 const columnDefinitions = [
-  { key: 'name', label: '파일명', width: NAME_COLUMN_MIN_WIDTH },
-  { key: 'size', label: '크기', width: 100 },
-  { key: 'format', label: '형식', width: 92 },
-  { key: 'resolution', label: '해상도', width: 130 },
-  { key: 'modified', label: '수정일', width: 150 },
-] as const satisfies ReadonlyArray<{ key: 'name' | MediaListColumnKey; label: string; width: number }>
+  { key: "name", label: "파일명", width: NAME_COLUMN_MIN_WIDTH },
+  { key: "size", label: "크기", width: 100 },
+  { key: "format", label: "형식", width: 92 },
+  { key: "resolution", label: "해상도", width: 130 },
+  { key: "modified", label: "수정일", width: 150 },
+] as const satisfies ReadonlyArray<{
+  key: "name" | MediaListColumnKey;
+  label: string;
+  width: number;
+}>;
 const visibleColumns = computed(() =>
-  columnDefinitions.filter(({ key }) => key === 'name' || props.columns[key]),
-)
+  columnDefinitions.filter(({ key }) => key === "name" || props.columns[key]),
+);
 
-const container = ref<HTMLElement>()
-const header = ref<HTMLElement>()
-const scrollTop = ref(0)
-const viewportHeight = ref(0)
-let resizeObserver: ResizeObserver | undefined
+const container = ref<HTMLElement>();
+const header = ref<HTMLElement>();
+const scrollTop = ref(0);
+const viewportHeight = ref(0);
+let resizeObserver: ResizeObserver | undefined;
 
 const startIndex = computed(() =>
   Math.max(0, Math.floor(scrollTop.value / ROW_HEIGHT) - OVERSCAN),
-)
+);
 const endIndex = computed(() =>
   Math.min(
     props.items.length,
     Math.ceil((scrollTop.value + viewportHeight.value) / ROW_HEIGHT) + OVERSCAN,
   ),
-)
+);
 const visibleItems = computed(() =>
   props.items.slice(startIndex.value, endIndex.value).map((item, offset) => ({
     item,
     top: (startIndex.value + offset) * ROW_HEIGHT,
   })),
-)
+);
 const gridTemplateColumns = computed(() =>
-  visibleColumns.value.map(({ key, width }) => key === 'name' ? '1fr' : `${width}px`).join(' '),
-)
+  visibleColumns.value
+    .map(({ key, width }) => (key === "name" ? "1fr" : `${width}px`))
+    .join(" "),
+);
 const minimumTrackWidth = computed(() =>
   visibleColumns.value.reduce((total, column) => total + column.width, 0),
-)
+);
 
 function updateViewport(): void {
-  viewportHeight.value = Math.max(0, (container.value?.clientHeight ?? 0) - (header.value?.offsetHeight ?? 0))
+  viewportHeight.value = Math.max(
+    0,
+    (container.value?.clientHeight ?? 0) - (header.value?.offsetHeight ?? 0),
+  );
 }
 
 function handleScroll(): void {
-  scrollTop.value = container.value?.scrollTop ?? 0
+  scrollTop.value = container.value?.scrollTop ?? 0;
 }
 
 function getFileIconLabel(item: MediaItem): string {
-  const extension = getExtension(item.name)
-  if (extension === 'jpeg') return 'JPG'
-  if (extension === 'webp') return 'WEB'
-  if (extension === 'avif') return 'AVF'
-  return extension.slice(0, 3).toUpperCase()
+  const extension = getExtension(item.name);
+  if (extension === "jpeg") return "JPG";
+  if (extension === "webp") return "WEB";
+  if (extension === "avif") return "AVF";
+  return extension.slice(0, 3).toUpperCase();
 }
 
 function formatModifiedDate(item: MediaItem): string {
   if (
-    item.kind === 'folder'
-    || item.kind === 'folder-parent'
-    || item.kind === 'archive-parent'
-    || item.archiveEntryPath !== undefined
-    || !item.lastModified
-  ) return '—'
+    item.kind === "folder" ||
+    item.kind === "folder-parent" ||
+    item.kind === "archive-parent" ||
+    item.archiveEntryPath !== undefined ||
+    !item.lastModified
+  )
+    return "—";
 
-  const date = new Date(item.lastModified)
-  if (Number.isNaN(date.getTime())) return '—'
+  const date = new Date(item.lastModified);
+  if (Number.isNaN(date.getTime())) return "—";
 
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function scrollSelectedItemIntoView(selectedId?: string): void {
-  if (!container.value || !selectedId) return
+  if (!container.value || !selectedId) return;
 
-  const selectedIndex = props.items.findIndex((item) => item.id === selectedId)
-  if (selectedIndex < 0) return
+  const selectedIndex = props.items.findIndex((item) => item.id === selectedId);
+  if (selectedIndex < 0) return;
 
-  const itemTop = selectedIndex * ROW_HEIGHT
-  const itemBottom = itemTop + ROW_HEIGHT
-  const viewportTop = container.value.scrollTop
-  const viewportBottom = viewportTop + viewportHeight.value
+  const itemTop = selectedIndex * ROW_HEIGHT;
+  const itemBottom = itemTop + ROW_HEIGHT;
+  const viewportTop = container.value.scrollTop;
+  const viewportBottom = viewportTop + viewportHeight.value;
 
   if (itemTop < viewportTop) {
-    container.value.scrollTop = itemTop
+    container.value.scrollTop = itemTop;
   } else if (itemBottom > viewportBottom) {
-    container.value.scrollTop = itemBottom - viewportHeight.value
+    container.value.scrollTop = itemBottom - viewportHeight.value;
   }
 }
 
 function requestVisibleDimensions(): void {
   for (const { item } of visibleItems.value) {
-    if (item.kind === 'image' && (!item.width || !item.height)) {
-      emit('request-dimensions', item)
+    if (item.kind === "image" && (!item.width || !item.height)) {
+      emit("request-dimensions", item);
     }
   }
 }
@@ -125,48 +151,52 @@ function requestVisibleDimensions(): void {
 watch(
   () => props.items,
   () => {
-    if (container.value) container.value.scrollTop = 0
-    scrollTop.value = 0
+    if (container.value) container.value.scrollTop = 0;
+    scrollTop.value = 0;
   },
-)
+);
 
-watch(
-  visibleItems,
-  requestVisibleDimensions,
-)
+watch(visibleItems, requestVisibleDimensions);
 
-watch(
-  () => props.selectedId,
-  scrollSelectedItemIntoView,
-)
+watch(() => props.selectedId, scrollSelectedItemIntoView);
 
 onMounted(() => {
-  updateViewport()
-  requestVisibleDimensions()
-  resizeObserver = new ResizeObserver(updateViewport)
-  if (container.value) resizeObserver.observe(container.value)
-})
+  updateViewport();
+  requestVisibleDimensions();
+  resizeObserver = new ResizeObserver(updateViewport);
+  if (container.value) resizeObserver.observe(container.value);
+});
 
-onBeforeUnmount(() => resizeObserver?.disconnect())
+onBeforeUnmount(() => resizeObserver?.disconnect());
 
-const viewportItems = computed(() => props.items.slice(
-  Math.floor(scrollTop.value / ROW_HEIGHT),
-  Math.ceil((scrollTop.value + viewportHeight.value) / ROW_HEIGHT),
-))
-defineExpose({ viewportItems })
+const viewportItems = computed(() =>
+  props.items.slice(
+    Math.floor(scrollTop.value / ROW_HEIGHT),
+    Math.ceil((scrollTop.value + viewportHeight.value) / ROW_HEIGHT),
+  ),
+);
+defineExpose({ viewportItems });
 </script>
 
 <template>
-  <div ref="container" class="file-list" tabindex="0" @scroll="handleScroll">
+  <div
+    ref="container"
+    class="file-list"
+    :class="{ 'file-list--checkboxes': showCheckboxes }"
+    tabindex="0"
+    @scroll="handleScroll"
+  >
     <div
       ref="header"
       class="file-list__header"
       :style="{ gridTemplateColumns, minWidth: `${minimumTrackWidth}px` }"
       role="group"
-      aria-label="파일 목록 정렬"
+      aria-label="파일 목록 헤더"
     >
       <template v-for="column in visibleColumns" :key="column.key">
-        <span v-if="column.key === 'resolution'" class="file-list__heading">{{ column.label }}</span>
+        <span v-if="column.key === 'resolution'" class="file-list__heading">{{
+          column.label
+        }}</span>
         <button
           v-else
           type="button"
@@ -176,10 +206,27 @@ defineExpose({ viewportItems })
         >
           {{ column.label }}
           <template v-if="sortKey === column.key">
-            <SvgIcon :name="sortAscending ? 'arrow-up' : 'arrow-down'" :size="16" />
-            <span class="visually-hidden">{{ sortAscending ? '오름차순' : '내림차순' }}</span>
+            <SvgIcon
+              :name="sortAscending ? 'arrow-up' : 'arrow-down'"
+              :size="16"
+            />
+            <span class="visually-hidden">{{
+              sortAscending ? "오름차순" : "내림차순"
+            }}</span>
           </template>
         </button>
+        <FileItemCheckbox
+          v-if="column.key === 'name' && showCheckboxes"
+          class="file-list__check"
+          label="현재 폴더 전체 선택"
+          :checked="checkableCount > 0 && checkedIds.size === checkableCount"
+          :indeterminate="
+            checkedIds.size > 0 && checkedIds.size < checkableCount
+          "
+          :highlight="true"
+          :disabled="checkableCount === 0"
+          @check="emit('check-all', $event)"
+        />
       </template>
     </div>
     <div
@@ -189,58 +236,104 @@ defineExpose({ viewportItems })
         minWidth: `${minimumTrackWidth}px`,
       }"
     >
-      <button
+      <div
         v-for="entry in visibleItems"
         :key="entry.item.id"
-        type="button"
-        class="file-list__row"
-        :class="{ 'is-selected': selectedId === entry.item.id }"
-        :style="{ top: `${entry.top}px`, gridTemplateColumns }"
-        :title="entry.item.path"
-        @click="emit('select', entry.item.id)"
-        @dblclick="emit('open', entry.item.id)"
+        class="file-list__entry"
+        :style="{ top: `${entry.top}px` }"
       >
-        <span class="file-list__name">
-          <span
-            v-if="entry.item.kind === 'image' || entry.item.kind === 'archive-entry'"
-            class="file-list__typed-file-icon"
-            aria-hidden="true"
-          >
-            <SvgIcon name="file" :size="18" />
-            <small><span>{{ getFileIconLabel(entry.item) }}</span></small>
+        <button
+          type="button"
+          class="file-list__row"
+          :class="{
+            'is-selected': selectedId === entry.item.id,
+            'is-unsupported': entry.item.kind === 'unsupported',
+          }"
+          :style="{ gridTemplateColumns }"
+          :title="entry.item.path"
+          @focus="selectedId !== entry.item.id && emit('select', entry.item.id)"
+          @click="emit('select', entry.item.id)"
+          @dblclick="emit('open', entry.item.id)"
+        >
+          <span class="file-list__name">
+            <span
+              v-if="
+                entry.item.kind === 'pdf' ||
+                entry.item.kind === 'image' ||
+                entry.item.kind === 'archive-entry'
+              "
+              class="file-list__typed-file-icon"
+              aria-hidden="true"
+            >
+              <SvgIcon name="file" :size="18" />
+              <small
+                ><span>{{ getFileIconLabel(entry.item) }}</span></small
+              >
+            </span>
+            <SvgIcon
+              v-else-if="
+                entry.item.kind === 'text' ||
+                entry.item.kind === 'archive-text-entry'
+              "
+              name="docs"
+              :size="18"
+            />
+            <SvgIcon
+              v-else-if="isPlayableItem(entry.item)"
+              :name="entry.item.kind"
+              :size="18"
+            />
+            <SvgIcon
+              v-else
+              :name="
+                entry.item.kind === 'archive'
+                  ? 'folder-zip'
+                  : entry.item.kind === 'archive-parent' ||
+                      entry.item.kind === 'folder-parent'
+                    ? 'folder-open'
+                    : entry.item.kind === 'folder'
+                      ? 'folder'
+                      : 'file'
+              "
+              :size="18"
+            />
+            <span class="file-list__name-text">{{ entry.item.name }}</span>
           </span>
-          <SvgIcon
-            v-else-if="entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry'"
-            name="docs"
-            :size="18"
-          />
-          <SvgIcon v-else-if="isPlayableItem(entry.item)" :name="entry.item.kind" :size="18" />
-          <SvgIcon
-            v-else
-            :name="entry.item.kind === 'archive'
-              ? 'folder-zip'
-              : entry.item.kind === 'archive-parent' || entry.item.kind === 'folder-parent'
-                ? 'folder-open'
-                : entry.item.kind === 'folder'
-                ? 'folder'
-                : 'image'"
-            :size="18"
-          />
-          {{ entry.item.name }}
-        </span>
-        <span v-if="columns.size">
-          {{ entry.item.kind === 'archive-parent' || entry.item.kind === 'folder' || entry.item.kind === 'folder-parent' ? '—' : formatBytes(entry.item.size) }}
-        </span>
-        <span v-if="columns.format">{{ entry.item.format }}</span>
-        <span v-if="columns.resolution">
-          {{ entry.item.width && entry.item.height
-            ? `${entry.item.width} × ${entry.item.height}`
-            : entry.item.kind === 'image' || (entry.item.kind === 'archive-entry' && selectedId === entry.item.id)
-              ? '해상도 확인 중'
-              : '—' }}
-        </span>
-        <span v-if="columns.modified">{{ formatModifiedDate(entry.item) }}</span>
-      </button>
+          <span v-if="columns.size">
+            {{
+              entry.item.kind === "archive-parent" ||
+              entry.item.kind === "folder" ||
+              entry.item.kind === "folder-parent"
+                ? "—"
+                : formatBytes(entry.item.size)
+            }}
+          </span>
+          <span v-if="columns.format">{{ entry.item.format }}</span>
+          <span v-if="columns.resolution">
+            {{
+              entry.item.width && entry.item.height
+                ? `${entry.item.width} × ${entry.item.height}`
+                : entry.item.kind === "image" ||
+                    (entry.item.kind === "archive-entry" &&
+                      selectedId === entry.item.id)
+                  ? "해상도 확인 중"
+                  : "—"
+            }}
+          </span>
+          <span v-if="columns.modified">{{
+            formatModifiedDate(entry.item)
+          }}</span>
+        </button>
+        <FileItemCheckbox
+          v-if="showCheckboxes && entry.item.kind !== 'archive-parent' && entry.item.kind !== 'folder-parent'"
+          class="file-list__check"
+          :label="`${entry.item.name} 체크`"
+          :checked="checkedIds.has(entry.item.id)"
+          :disabled="!isCheckableItem(entry.item)"
+          :title="!isCheckableItem(entry.item) ? '일괄 작업을 지원하지 않는 파일 형식입니다.' : undefined"
+          @check="emit('check', entry.item.id, $event)"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -281,10 +374,16 @@ defineExpose({ viewportItems })
     border: 0;
     border-right: 1px solid var(--color-shadow);
     box-shadow: inset 1px 1px var(--color-light);
+
+    .file-item-checkbox {
+      transform: scale(1.05);
+    }
   }
 
   &__sort {
-    &:enabled { cursor: pointer; }
+    &:enabled {
+      cursor: pointer;
+    }
 
     &:hover {
       background: var(--color-highlight);
@@ -300,16 +399,42 @@ defineExpose({ viewportItems })
     position: relative;
   }
 
-  &__row {
+  &__entry {
     position: absolute;
-    left: 0;
+    width: 100%;
+
+    .file-item-checkbox {
+      color: #666;
+      transform: scale(0.85);
+    }
+  }
+
+  &__check {
+    top: 2px;
+    left: 4px;
+  }
+
+  &__row.is-selected + &__check {
+    color: var(--color-light);
+  }
+
+  &--checkboxes &__row > &__name,
+  &--checkboxes &__heading:first-child {
+    padding-left: 32px;
+  }
+
+  &__entry:nth-child(even) {
+    --file-list-row-background: #fafafa;
+  }
+
+  &__row {
     width: 100%;
     height: 29px;
     padding: 0;
     font: inherit;
     color: var(--color-window-text);
     text-align: left;
-    background: #fff;
+    background: var(--file-list-row-background, #fff);
     border: 0;
     border-bottom: 1px solid #ececec;
 
@@ -318,10 +443,6 @@ defineExpose({ viewportItems })
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-
-    &:nth-child(even) {
-      background: #fafafa;
     }
 
     &:hover {
@@ -334,6 +455,23 @@ defineExpose({ viewportItems })
       outline: 1px dotted #fff;
       outline-offset: -3px;
     }
+
+    &.is-unsupported {
+      --file-text-color: var(--color-disabled);
+
+      &:hover {
+        --file-text-color: var(--color-muted);
+      }
+
+      &.is-selected {
+        --file-text-color: var(--color-face);
+      }
+    }
+  }
+
+  &__row > :not(&__name),
+  &__name-text {
+    color: var(--file-text-color, inherit);
   }
 
   &__name {
@@ -344,6 +482,12 @@ defineExpose({ viewportItems })
     .svg-icon {
       color: inherit;
     }
+  }
+
+  &__name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   &__typed-file-icon {
@@ -370,7 +514,9 @@ defineExpose({ viewportItems })
       border: 1px solid var(--color-window-text);
 
       span {
-        font: 700 8px/1 Arial, sans-serif;
+        font:
+          700 8px/1 Arial,
+          sans-serif;
         white-space: nowrap;
         letter-spacing: -0.4px;
         transform: scale(0.75);

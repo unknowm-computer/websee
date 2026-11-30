@@ -2,13 +2,20 @@ import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import { unrarCsp } from './build/unrarCsp'
 
 export default defineConfig({
   base: './',
-  plugins: [vue()],
+  plugins: [vue(), unrarCsp()],
+  worker: { format: 'es', plugins: () => [unrarCsp()] },
   // Avoid a dev-server reload when a worker first opens a selected local file.
   optimizeDeps: {
-    include: ['mediainfo.js', 'libarchive.js/src/webworker/wasm-gen/libarchive.js'],
+    include: [
+      'mediainfo.js',
+      'libarchive.js/src/webworker/wasm-gen/libarchive.js',
+      'js-mozjpeg/src/jpegtran.min.js',
+      '@jsquash/oxipng/codec/pkg/squoosh_oxipng.js',
+    ],
   },
   build: {
     rollupOptions: {

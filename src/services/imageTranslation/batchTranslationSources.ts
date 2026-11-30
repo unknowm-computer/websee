@@ -20,6 +20,7 @@ interface CreateBatchTranslationRunOptions {
   directoryHandle: FileSystemDirectoryHandle
   folderLabel: string
   items: readonly MediaItem[]
+  selectedArchiveEntries?: { archive: MediaItem; entryIds: ReadonlySet<string> }
   translationOptions: BatchTranslationOptions
 }
 
@@ -39,6 +40,7 @@ async function* createBatchTranslationEvents(
   directoryHandle: FileSystemDirectoryHandle,
   images: readonly MediaItem[],
   archives: readonly MediaItem[],
+  selectedEntryIds?: ReadonlySet<string>,
 ): AsyncGenerator<BatchTranslationEvent> {
   yield { type: 'discover', count: images.length }
 
@@ -72,7 +74,7 @@ async function* createBatchTranslationEvents(
 
     try {
       const entries = index.items
-        .filter((item) => item.kind === 'archive-entry')
+        .filter((item) => item.kind === 'archive-entry' && (!selectedEntryIds || selectedEntryIds.has(item.id)))
         .sort((left, right) => naturalCompare(left.path, right.path))
       yield { type: 'discover', count: entries.length }
 
@@ -102,22 +104,30 @@ async function* createBatchTranslationEvents(
 export function createBatchTranslationRun(
   options: CreateBatchTranslationRunOptions,
 ): BatchTranslationRun | undefined {
-  const selectedItemIds = options.translationOptions.selectedItemIds
-    ? new Set(options.translationOptions.selectedItemIds)
-    : undefined
-  const sourceItems = options.items
-    .filter((item) => !selectedItemIds || selectedItemIds.has(item.id))
-    .sort((left, right) => naturalCompare(left.path, right.path))
-  const images = sourceItems.filter((item) => item.kind === 'image')
-  const archives = options.translationOptions.includeArchives
-    ? sourceItems.filter((item) => item.kind === 'archive')
-    : []
-  if (!images.length && !archives.length) return undefined
+  let events: AsyncGenerator<BatchTranslationEvent>
+  const selection = options.selectedArchiveEntries
+  if (selection) {
+    if (selection.archive.kind !== 'archive' || !selection.entryIds.size) return undefined
+    events = createBatchTranslationEvents(options.directoryHandle, [], [selection.archive], new Set(selection.entryIds))
+  } else {
+    const selectedItemIds = options.translationOptions.selectedItemIds
+      ? new Set(options.translationOptions.selectedItemIds)
+      : undefined
+    const sourceItems = options.items
+      .filter((item) => !selectedItemIds || selectedItemIds.has(item.id))
+      .sort((left, right) => naturalCompare(left.path, right.path))
+    const images = sourceItems.filter((item) => item.kind === 'image')
+    const archives = options.translationOptions.includeArchives
+      ? sourceItems.filter((item) => item.kind === 'archive')
+      : []
+    if (!images.length && !archives.length) return undefined
+    events = createBatchTranslationEvents(options.directoryHandle, images, archives)
+  }
 
   return {
     folderLabel: options.folderLabel,
     skipExisting: options.translationOptions.skipExisting,
     requestPermission: () => requestDirectoryWritePermission(options.directoryHandle),
-    events: createBatchTranslationEvents(options.directoryHandle, images, archives),
+    events,
   }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 
+import FileSelectionSummary from '@/components/app/FileSelectionSummary.vue'
 import AppDialog from '@/components/common/AppDialog.vue'
 import SvgIcon from '@/components/common/SvgIcon.vue'
 import { createFileDetailsWorker, readSvgDetails, type FileDetails, type FileDetailsRequest } from '@/services/fileDetails'
@@ -8,8 +9,8 @@ import type { MediaItem, PlayableItem } from '@/types/media'
 import { formatBytes, formatDuration, getContentFileKind, isPlayableItem } from '@/utils/media'
 
 interface Props {
-  item: MediaItem
-  path: string
+  items: readonly MediaItem[]
+  path?: string
   loadFile: (item: MediaItem) => Promise<File>
 }
 
@@ -19,16 +20,17 @@ const emit = defineEmits<{
   (event: 'duration', item: PlayableItem, seconds: number): void
 }>()
 
-const kindLabels = { image: '이미지', text: '텍스트', audio: '음악', video: '동영상', archive: '압축파일' }
-const kind = computed(() => getContentFileKind(props.item.name) ?? 'archive')
+const kindLabels = { image: '이미지', text: '텍스트', pdf: '문서', audio: '음악', video: '동영상', archive: '압축파일', unsupported: '일반 파일' }
+const item = computed(() => props.items.length === 1 && props.items[0].kind !== 'folder' ? props.items[0] : undefined)
+const kind = computed(() => item.value?.kind === 'archive' ? 'archive' : getContentFileKind(item.value?.name ?? '') ?? 'unsupported')
 const details = shallowRef<FileDetails>()
 const detailsStatus = ref('')
 
-watch(() => props.item, async (item, _, onCleanup) => {
+watch(item, async (item, _, onCleanup) => {
   details.value = undefined
   detailsStatus.value = ''
   const fileKind = kind.value
-  if (fileKind === 'archive') return
+  if (!item || fileKind === 'archive' || fileKind === 'unsupported' || fileKind === 'pdf') return
 
   let active = true
   let worker: Worker | undefined
@@ -36,7 +38,7 @@ watch(() => props.item, async (item, _, onCleanup) => {
     active = false
     worker?.terminate()
   })
-  function finish(result: FileDetails | null): void {
+  const finish = (result: FileDetails | null): void => {
     worker?.terminate()
     if (!active) return
     details.value = result ?? undefined
@@ -64,18 +66,19 @@ watch(() => props.item, async (item, _, onCleanup) => {
 }, { immediate: true })
 
 const numberFormat = new Intl.NumberFormat('ko-KR')
-const modified = computed(() => new Date(props.item.lastModified).toLocaleString('ko-KR'))
+const modified = computed(() => item.value && new Date(item.value.lastModified).toLocaleString('ko-KR'))
 const resolution = computed(() => {
-  const width = props.item.width ?? details.value?.width
-  const height = props.item.height ?? details.value?.height
+  const width = item.value?.width ?? details.value?.width
+  const height = item.value?.height ?? details.value?.height
   return width && height ? `${width} × ${height}` : '—'
 })
 </script>
 
 <template>
-  <AppDialog title="파일 상세 정보" panel-class="file-info-dialog" @close="emit('close')">
+  <AppDialog :title="item ? '파일 상세 정보' : '선택 항목 정보'" panel-class="file-info-dialog" @close="emit('close')">
     <template #title-icon><SvgIcon name="info" :size="17" /></template>
-    <dl class="file-info-dialog__fields">
+    <FileSelectionSummary v-if="!item" :items="items" :load-file="loadFile" />
+    <dl v-else class="file-info-dialog__fields">
       <dt>파일명</dt><dd>{{ item.name }}</dd>
       <dt>경로</dt><dd>{{ path }}</dd>
       <dt>형식</dt><dd>{{ kindLabels[kind] }} ({{ item.format }})</dd>

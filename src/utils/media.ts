@@ -11,6 +11,7 @@ const mimeTypes = new Map(Object.entries({
   jpg: 'image/jpeg',
   png: 'image/png',
   svg: 'image/svg+xml',
+  pdf: 'application/pdf',
   webp: 'image/webp',
   aac: 'audio/aac',
   flac: 'audio/flac',
@@ -29,9 +30,19 @@ const mimeTypes = new Map(Object.entries({
   webm: 'video/webm',
 }))
 
-export const CONTENT_FILE_ACCEPT = [...mimeTypes.keys(), ...TEXT_EXTENSIONS]
-  .map((extension) => `.${extension}`)
-  .join(',')
+const archiveMimeTypes = new Map(Object.entries({
+  zip: 'application/zip',
+  cbz: 'application/zip',
+  rar: 'application/vnd.rar',
+  cbr: 'application/vnd.rar',
+  '7z': 'application/x-7z-compressed',
+}))
+
+const supportedExtensions = [...mimeTypes.keys(), ...TEXT_EXTENSIONS, ...archiveMimeTypes.keys()]
+export const SUPPORTED_FILE_ACCEPT = [
+  ...supportedExtensions.map(extension => `.${extension}`),
+  ...new Set(archiveMimeTypes.values()),
+].join(',')
 
 const collator = new Intl.Collator(undefined, {
   numeric: true,
@@ -65,13 +76,19 @@ export function isTextFileName(fileName: string): boolean {
   return TEXT_EXTENSIONS.has(getExtension(fileName))
 }
 
-export function getContentFileKind(fileName: string): 'image' | 'text' | 'audio' | 'video' | undefined {
-  const type = getMediaMimeType(fileName).split('/')[0]
+export function getContentFileKind(fileName: string): 'image' | 'text' | 'audio' | 'video' | 'pdf' | undefined {
+  const mime = getMediaMimeType(fileName)
+  if (mime === 'application/pdf') return 'pdf'
+  const type = mime.split('/')[0]
   if (type === 'image' || type === 'text' || type === 'audio' || type === 'video') return type
 }
 
 export function isPlayableItem(item: MediaItem): item is PlayableItem {
   return item.kind === 'audio' || item.kind === 'video'
+}
+
+export function isCheckableItem(item: MediaItem): boolean {
+  return item.kind !== 'pdf' && item.kind !== 'unsupported' && item.kind !== 'folder-parent' && item.kind !== 'archive-parent'
 }
 
 export function setMediaDuration(item: PlayableItem, seconds: number | undefined): void {
@@ -90,17 +107,15 @@ export function formatDuration(seconds: number | undefined): string {
 }
 
 export function isArchiveFileName(fileName: string): boolean {
-  return isZipArchiveFileName(fileName) || isRarArchiveFileName(fileName) || getExtension(fileName) === '7z'
+  return archiveMimeTypes.has(getExtension(fileName))
 }
 
 export function isZipArchiveFileName(fileName: string): boolean {
-  const extension = getExtension(fileName)
-  return extension === 'zip' || extension === 'cbz'
+  return archiveMimeTypes.get(getExtension(fileName)) === 'application/zip'
 }
 
 export function isRarArchiveFileName(fileName: string): boolean {
-  const extension = getExtension(fileName)
-  return extension === 'rar' || extension === 'cbr'
+  return archiveMimeTypes.get(getExtension(fileName)) === 'application/vnd.rar'
 }
 
 export function isSupportedMediaFileName(fileName: string): boolean {
@@ -143,6 +158,11 @@ export function formatBytes(bytes: number): string {
 
 export function naturalCompare(left: string, right: string): number {
   return collator.compare(left, right)
+}
+
+export function compareDirectoryNodes(left: MediaDirectoryNode, right: MediaDirectoryNode): number {
+  if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1
+  return naturalCompare(left.name, right.name)
 }
 
 export function sortMediaItems(
@@ -229,10 +249,7 @@ export function buildDirectoryTree(
   }
 
   for (const node of nodes.values()) {
-    node.children.sort((left, right) => {
-      if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1
-      return naturalCompare(left.name, right.name)
-    })
+    node.children.sort(compareDirectoryNodes)
   }
 
   return root
@@ -244,8 +261,8 @@ export function createMediaItem(
   idPrefix = '',
   fileHandle?: FileSystemFileHandle,
 ): MediaItem {
-  const kind = isArchiveFileName(file.name) ? 'archive' : getContentFileKind(file.name)
-  if (!kind) throw new Error(`Unsupported file: ${file.name}`)
+  const kind = isArchiveFileName(file.name) ? 'archive' : getContentFileKind(file.name) ?? 'unsupported'
+  const extensionless = file.name.lastIndexOf('.') < 1 || file.name.endsWith('.')
   const normalizedPath = normalizePath(path) || file.name
   const prefix = idPrefix ? `${idPrefix}:` : ''
 
@@ -258,7 +275,7 @@ export function createMediaItem(
     file,
     fileHandle,
     size: file.size,
-    format: getFileFormat(file.name),
+    format: kind === 'unsupported' && extensionless ? '확장자 없음' : getFileFormat(file.name),
     lastModified: file.lastModified,
   }
 }

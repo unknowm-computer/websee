@@ -21,9 +21,11 @@ export type PlayableItem = MediaItem & { kind: 'audio' | 'video'; duration?: num
 export type MediaItemKind =
   | 'image'
   | 'text'
+  | 'pdf'
   | 'audio'
   | 'video'
   | 'archive'
+  | 'unsupported'
   | 'archive-entry'
   | 'archive-text-entry'
   | 'archive-parent'
@@ -60,6 +62,7 @@ export interface MediaDirectoryNode {
   loaded?: boolean
   loading?: boolean
   expandable?: boolean
+  unsupportedFileHandles?: FileSystemFileHandle[]
 }
 
 export interface MediaCollection {

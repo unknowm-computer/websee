@@ -10,6 +10,7 @@ interface Props {
   busy?: boolean;
   dismissible?: boolean;
   closeOnBackdropClick?: boolean;
+  hideFooter?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -67,7 +68,7 @@ onBeforeUnmount(() => dialog.value?.close());
 
       <slot />
 
-      <footer class="app-dialog__footer">
+      <footer v-if="!hideFooter" class="app-dialog__footer">
         <slot name="actions" :close="requestClose">
           <button class="action-button" type="button" autofocus :disabled="busy" @click="requestClose">
             확인

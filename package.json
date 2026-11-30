@@ -12,10 +12,12 @@
   "dependencies": {
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-json": "^6.0.2",
+    "@jsquash/oxipng": "2.3.0",
     "buffer": "^6.0.3",
     "codemirror": "^6.0.2",
     "fflate": "^0.8.2",
     "iconv-lite": "^0.7.3",
+    "js-mozjpeg": "0.1.2",
     "libarchive.js": "2.0.2",
     "mediainfo.js": "^0.3.9",
     "node-unrar-js": "^2.0.2",

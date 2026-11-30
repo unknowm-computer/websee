@@ -17,6 +17,7 @@ describe('extension background service worker', () => {
     const updateTab = vi.fn(async () => undefined)
     const updateWindow = vi.fn(async () => undefined)
 
+    vi.stubGlobal('self', { location: { href: 'chrome-extension://websee/background.js' }, addEventListener: vi.fn() })
     vi.stubGlobal('chrome', {
       action: {
         onClicked: {

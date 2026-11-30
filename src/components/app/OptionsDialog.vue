@@ -26,6 +26,7 @@ import {
 
 interface Props {
   showToolbarLabels: boolean;
+  showAllFiles: boolean;
   sortKey: MediaSortKey;
   sortAscending: boolean;
   fileListColumns: MediaListColumnVisibility;
@@ -43,6 +44,7 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   (event: "close"): void;
   (event: "update-toolbar-labels", visible: boolean): void;
+  (event: "update-show-all-files", visible: boolean): void;
   (event: "update-sort-key", key: MediaSortKey): void;
   (event: "update-sort-ascending", ascending: boolean): void;
   (
@@ -210,13 +212,21 @@ onMounted(() => {
       <section aria-labelledby="file-browser-settings-title">
         <h2 id="file-browser-settings-title">파일 탐색</h2>
         <div class="options-dialog__feature-settings options-dialog__browser-settings">
-          <label class="options-dialog__feature-toggle">
+          <label>
             <input
               type="checkbox"
               :checked="showToolbarLabels"
               @change="emit('update-toolbar-labels', ($event.target as HTMLInputElement).checked)"
             />
             <span>툴바 버튼 텍스트 표시</span>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              :checked="showAllFiles"
+              @change="emit('update-show-all-files', ($event.target as HTMLInputElement).checked)"
+            />
+            <span>모든 파일 표시</span>
           </label>
           <label class="options-dialog__select-setting">
             <span>정렬 기준</span>

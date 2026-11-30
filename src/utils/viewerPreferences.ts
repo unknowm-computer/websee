@@ -1,4 +1,5 @@
 import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import { clampScale } from '@/utils/viewerGeometry'
 
 export type ViewerZoomMode = 'fit' | 'width' | 'actual' | 'custom'
 
@@ -27,8 +28,6 @@ const TRANSLATION_ENGINE_STORAGE_KEY = 'websee-translation-engine'
 const APPLE_TRANSLATION_MODEL_STORAGE_KEY = 'websee-apple-translation-model'
 const OCR_ENGINE_STORAGE_KEY = 'websee-ocr-engine'
 const SLIDESHOW_STORAGE_KEY = 'websee-viewer-slideshow'
-const MIN_ZOOM_SCALE = 0.03
-const MAX_ZOOM_SCALE = 16
 const DEFAULT_SLIDESHOW_PREFERENCE: ViewerSlideshowPreference = {
   enabled: false,
   intervalSeconds: 3,
@@ -37,10 +36,6 @@ const DEFAULT_SLIDESHOW_PREFERENCE: ViewerSlideshowPreference = {
 
 function isViewerZoomMode(value: string | null): value is ViewerZoomMode {
   return value === 'fit' || value === 'width' || value === 'actual' || value === 'custom'
-}
-
-function clampScale(value: number): number {
-  return Math.min(MAX_ZOOM_SCALE, Math.max(MIN_ZOOM_SCALE, value))
 }
 
 export function readViewerZoomPreference(storage: ReadableStorage): ViewerZoomPreference {

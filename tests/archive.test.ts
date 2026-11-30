@@ -98,6 +98,17 @@ describe('archive sources', () => {
     expect([video.type, await video.text()]).toEqual(['video/webm', 'video bytes'])
   })
 
+  it('lists PDFs from a loose file or an archive and uses the PDF MIME type when extracting', async () => {
+    const contents = '%PDF-1.4\n%%EOF'
+    const pdf = new File([contents], 'Guide.PDF')
+    expect(loadSelectedFiles([pdf]).items[0]).toMatchObject({ kind: 'pdf', format: 'PDF' })
+    const index = await loadArchiveIndex(new File([zipSync({ 'docs/Guide.PDF': strToU8(contents) })], 'docs.zip'))
+    const [entry] = index.items
+    expect(entry).toMatchObject({ path: 'docs/Guide.PDF', kind: 'pdf' })
+    const extracted = await extractArchiveEntry(index, entry)
+    expect([extracted.type, await extracted.text()]).toEqual(['application/pdf', contents])
+  })
+
   it('decodes legacy CP949 Korean entry names and still extracts the selected image', async () => {
     const placeholderName = '1234.jpg'
     const cp949KoreanName = new Uint8Array([0xc7, 0xd1, 0xb1, 0xdb, 0x2e, 0x6a, 0x70, 0x67])

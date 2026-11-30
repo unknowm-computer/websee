@@ -57,7 +57,7 @@ function handleAction(): void {
     aria-atomic="true"
   >
     <SvgIcon
-      :name="requiresAction ? 'download-for-offline' : 'auto'"
+      :name="requiresAction ? 'download-for-offline' : 'translate'"
       :size="20"
     />
     <strong>{{ statusTitle }}</strong>

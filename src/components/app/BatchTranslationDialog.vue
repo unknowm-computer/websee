@@ -8,16 +8,14 @@ import type {
   BatchTranslationOptions,
   BatchTranslationState,
 } from "@/types/batchTranslation";
-import type { MediaItem } from "@/types/media";
 import type { TranslationEngineId } from "@/types/translationEngine";
 
 interface Props {
   archiveCount: number;
+  checkedCount: number;
   directoryHandle?: FileSystemDirectoryHandle;
   folderLabel: string;
   imageCount: number;
-  initialSelectedItemId?: string;
-  items: readonly MediaItem[];
   state: BatchTranslationState;
   translationEngine: TranslationEngineId;
 }
@@ -29,18 +27,11 @@ const emit = defineEmits<{
   (event: "continue"): void;
   (event: "pause"): void;
   (event: "resume"): void;
-  (event: "start", options: BatchTranslationOptions): void;
+  (event: "start", options: Omit<BatchTranslationOptions, "selectedItemIds">): void;
   (event: "stop"): void;
 }>();
 
 const includeArchives = ref(true);
-const selectFiles = ref(false);
-const selectedItemIds = ref<string[]>(
-  props.initialSelectedItemId &&
-    props.items.some((item) => item.id === props.initialSelectedItemId)
-    ? [props.initialSelectedItemId]
-    : [],
-);
 const skipExisting = ref(true);
 const translationDataBusy = ref(false);
 
@@ -60,29 +51,19 @@ const awaitingTranslation = computed(
 const terminal = computed(() =>
   ["completed", "stopped", "error"].includes(props.state.phase),
 );
-const selectedItemCount = computed(() => selectedItemIds.value.length);
+const hasSelection = computed(() => props.checkedCount > 0);
+const translateArchives = computed(() => hasSelection.value || includeArchives.value);
+const excludedCount = computed(() => props.checkedCount - props.imageCount - props.archiveCount);
 const canStart = computed(
   () =>
     !translationDataBusy.value &&
-    (selectFiles.value
-      ? selectedItemCount.value > 0
-      : props.imageCount > 0 ||
-        (includeArchives.value && props.archiveCount > 0)),
+    (props.imageCount > 0 || (translateArchives.value && props.archiveCount > 0)),
 );
 
-function selectAllItems(): void {
-  selectedItemIds.value = props.items.map((item) => item.id);
-}
-
-function clearSelectedItems(): void {
-  selectedItemIds.value = [];
-}
-
 function start(): void {
-  if (translationDataBusy.value) return;
+  if (!canStart.value) return;
   emit("start", {
-    includeArchives: selectFiles.value ? true : includeArchives.value,
-    selectedItemIds: selectFiles.value ? [...selectedItemIds.value] : undefined,
+    includeArchives: translateArchives.value,
     skipExisting: skipExisting.value,
   });
 }
@@ -98,71 +79,37 @@ function start(): void {
     @close="emit('close')"
   >
     <template #title-icon>
-      <SvgIcon name="auto" :size="19" />
+      <SvgIcon name="translate" :size="19" />
     </template>
 
     <div class="batch-translation-dialog__body">
       <section v-if="!active" class="batch-translation-dialog__settings">
-        <strong>{{ state.folderLabel || folderLabel }}</strong>
-        <label>
-          <input type="checkbox" checked disabled />
-          현재 폴더의 이미지 {{ imageCount }}개
-        </label>
-        <label v-if="!selectFiles">
-          <input
-            v-model="includeArchives"
-            type="checkbox"
-            :disabled="archiveCount === 0"
-          />
-          압축파일 {{ archiveCount }}개 내부 이미지 포함
-        </label>
+        <strong>{{ folderLabel }}</strong>
+        <template v-if="hasSelection">
+          <span v-if="imageCount || archiveCount">
+            선택한 이미지 {{ imageCount }}개 · 압축파일 {{ archiveCount }}개
+            <template v-if="excludedCount > 0"> (대상 외 {{ excludedCount }}개)</template>
+          </span>
+          <span v-else>
+            선택한 {{ checkedCount }}개 항목 중 일괄 번역할 수 있는 파일이 없습니다.
+            목록에서 이미지나 압축파일을 체크해 주세요.
+          </span>
+        </template>
+        <template v-else>
+          <span>현재 폴더 전체 · 이미지 {{ imageCount }}개</span>
+          <label>
+            <input
+              v-model="includeArchives"
+              type="checkbox"
+              :disabled="archiveCount === 0"
+            />
+            압축파일 {{ archiveCount }}개 내부 이미지 포함
+          </label>
+        </template>
         <label>
           <input v-model="skipExisting" type="checkbox" />
           저장된 번역 결과가 있으면 건너뛰기
         </label>
-        <label>
-          <input
-            v-model="selectFiles"
-            type="checkbox"
-            aria-controls="batch-translation-file-selection"
-            :aria-expanded="selectFiles"
-          />
-          번역할 파일 직접 선택
-        </label>
-        <section
-          v-if="selectFiles"
-          id="batch-translation-file-selection"
-          class="batch-translation-dialog__file-selection"
-          aria-label="번역할 파일 선택"
-        >
-          <div class="batch-translation-dialog__file-selection-heading">
-            <strong
-              >선택 {{ selectedItemCount }}개 / 전체
-              {{ items.length }}개</strong
-            >
-            <span>
-              <button class="action-button" type="button" @click="selectAllItems">전체 선택</button>
-              <button class="action-button" type="button" @click="clearSelectedItems">
-                전체 해제
-              </button>
-            </span>
-          </div>
-          <div class="batch-translation-dialog__file-selection-list">
-            <label
-              v-for="selectableItem in items"
-              :key="selectableItem.id"
-              class="batch-translation-dialog__file-selection-item"
-              :title="selectableItem.path"
-            >
-              <input
-                v-model="selectedItemIds"
-                type="checkbox"
-                :value="selectableItem.id"
-              />
-              <span>{{ selectableItem.name }}</span>
-            </label>
-          </div>
-        </section>
         <p>
           하위 폴더는 포함하지 않습니다. 압축파일은 하나씩 열어 내부 이미지를
           순서대로 처리합니다.
@@ -315,64 +262,6 @@ function start(): void {
     p {
       margin: 0;
       color: var(--color-muted);
-    }
-  }
-
-  &__file-selection {
-    display: grid;
-    gap: 6px;
-    padding: 8px;
-    background: var(--color-face);
-    border: 1px solid;
-    border-color: var(--border-recessed);
-  }
-
-  &__file-selection-heading {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-
-    > span {
-      display: flex;
-      gap: 4px;
-    }
-
-    button {
-      min-height: 24px;
-      padding: 2px 7px;
-    }
-  }
-
-  &__file-selection-list {
-    display: grid;
-    max-height: 190px;
-    overflow-y: auto;
-    background: #fff;
-    border: 1px solid var(--color-shadow);
-  }
-
-  &__file-selection-item {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 7px;
-    align-items: center;
-    min-height: 27px;
-    padding: 3px 7px;
-    border-bottom: 1px solid var(--color-face);
-
-    &:last-child {
-      border-bottom: 0;
-    }
-
-    &:hover {
-      background: var(--color-highlight);
-    }
-
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
   }
 

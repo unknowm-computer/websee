@@ -5,16 +5,18 @@ export interface SevenZipEntry {
   index: number
   path: string
   size: number
+  directory: boolean
 }
 
 export interface SevenZipReader {
-  list(): SevenZipEntry[]
+  list(includeDirectories?: boolean): SevenZipEntry[]
   extract(index: number): Uint8Array<ArrayBuffer>
 }
 
 // The decoder uses a 2 GiB WebAssembly heap and 32-bit lengths.
 const MAX_DECODER_BYTES = 0x7fffffff
 const AE_IFREG = 0o100000
+const AE_IFDIR = 0o040000
 
 // Keep the native cursor between reads so consecutive pages share the decoded solid block.
 export async function createSevenZipReader(file: File, wasmBinary?: ArrayBuffer): Promise<SevenZipReader> {
@@ -52,14 +54,15 @@ export async function createSevenZipReader(file: File, wasmBinary?: ArrayBuffer)
     if (mod._archive_read_data_skip(archive) < 0) throw new Error(errorMessage(archive) || 'Invalid 7z entry')
   }
   return {
-    list(): SevenZipEntry[] {
+    list(includeDirectories = false): SevenZipEntry[] {
       if (nextIndex) rewind()
       const entries: SevenZipEntry[] = []
       for (let entry = next(); entry; entry = next()) {
-        if (mod._archive_entry_filetype(entry) === AE_IFREG) {
+        const fileType = mod._archive_entry_filetype(entry)
+        if (fileType === AE_IFREG || (includeDirectories && fileType === AE_IFDIR)) {
           const path = pathname(entry)
           if (!path) throw new Error('Invalid 7z entry name')
-          entries.push({ index: nextIndex, path, size: mod._archive_entry_size(entry) >>> 0 })
+          entries.push({ index: nextIndex, path, size: mod._archive_entry_size(entry) >>> 0, directory: fileType === AE_IFDIR })
         }
         skip()
         nextIndex++

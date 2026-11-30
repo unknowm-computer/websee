@@ -1,5 +1,7 @@
 /// <reference types="chrome-types" />
 
+import '@/services/pdfViewer.worker'
+
 const VIEWER_TAB_STORAGE_KEY = 'websee-viewer-tab-id'
 
 async function readViewerTabId(): Promise<number | undefined> {

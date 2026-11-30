@@ -21,6 +21,7 @@ describe('7z reader', () => {
     expect(decode(note.index)).toBe('안녕 7z')
     expect(decode(page.index)).toContain('BLUE MOUNTAIN')
     expect(decode(note.index)).toBe('안녕 7z')
+    expect(reader.list(true).filter(entry => entry.directory).map(entry => entry.path)).toEqual(['하위/'])
   })
 
   it.each(['encrypted-pages', 'encrypted-headers'])('rejects %s', async name => {

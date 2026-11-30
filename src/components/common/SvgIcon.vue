@@ -8,11 +8,16 @@ import arrowRightUrl from "@/images/icons/arrow_right.svg";
 import arrowUpUrl from "@/images/icons/arrow_up.svg";
 import audioUrl from "@/images/icons/audio.svg";
 import autoUrl from "@/images/icons/auto.svg";
+import autorenewUrl from "@/images/icons/autorenew.svg";
 import blurOffUrl from "@/images/icons/blur_off.svg";
 import blurOnUrl from "@/images/icons/blur_on.svg";
+import checkBoxUrl from "@/images/icons/check_box.svg";
+import checkBoxOutlineUrl from "@/images/icons/check_box_outline.svg";
 import closeUrl from "@/images/icons/close.svg";
+import cropUrl from "@/images/icons/crop.svg";
 import deleteUrl from "@/images/icons/delete.svg";
 import docsUrl from "@/images/icons/docs.svg";
+import documentSearchUrl from "@/images/icons/document_search.svg";
 import downloadForOfflineUrl from "@/images/icons/download_for_offline.svg";
 import editUrl from "@/images/icons/edit.svg";
 import editOffUrl from "@/images/icons/edit_off.svg";
@@ -25,12 +30,14 @@ import folderZipUrl from "@/images/icons/folder_zip.svg";
 import fullscreenUrl from "@/images/icons/fullscreen.svg";
 import fullscreenExitUrl from "@/images/icons/fullscreen_exit.svg";
 import translateUrl from "@/images/icons/g_translate.svg";
+import glyphsUrl from "@/images/icons/glyphs.svg";
 import gridUrl from "@/images/icons/grid.svg";
 import halfPageUrl from "@/images/icons/half_page.svg";
 import helpUrl from "@/images/icons/help.svg";
 import imageUrl from "@/images/icons/image.svg";
 import infoUrl from "@/images/icons/info.svg";
 import listUrl from "@/images/icons/list.svg";
+import openInNewUrl from "@/images/icons/open_in_new.svg";
 import optionsUrl from "@/images/icons/options.svg";
 import playUrl from "@/images/icons/play.svg";
 import realSizeUrl from "@/images/icons/real_size.svg";
@@ -39,7 +46,9 @@ import removeUrl from "@/images/icons/remove.svg";
 import rotateUrl from "@/images/icons/rotate.svg";
 import saveUrl from "@/images/icons/save.svg";
 import saveAsUrl from "@/images/icons/save_as.svg";
+import selectCheckBoxUrl from "@/images/icons/select_check_box.svg";
 import videoUrl from "@/images/icons/video.svg";
+import wallpaperSlideshowUrl from "@/images/icons/wallpaper_slideshow.svg";
 import zoomInUrl from "@/images/icons/zoom_in.svg";
 import zoomOutUrl from "@/images/icons/zoom_out.svg";
 
@@ -51,10 +60,15 @@ const iconUrls = {
   "arrow-up": arrowUpUrl,
   audio: audioUrl,
   auto: autoUrl,
+  autorenew: autorenewUrl,
   "blur-off": blurOffUrl,
   "blur-on": blurOnUrl,
+  "check-box": checkBoxUrl,
+  "check-box-outline": checkBoxOutlineUrl,
   close: closeUrl,
+  crop: cropUrl,
   docs: docsUrl,
+  "document-search": documentSearchUrl,
   "download-for-offline": downloadForOfflineUrl,
   edit: editUrl,
   "edit-off": editOffUrl,
@@ -66,6 +80,7 @@ const iconUrls = {
   "folder-zip": folderZipUrl,
   fullscreen: fullscreenUrl,
   "fullscreen-exit": fullscreenExitUrl,
+  glyphs: glyphsUrl,
   grid: gridUrl,
   "half-page": halfPageUrl,
   help: helpUrl,
@@ -73,6 +88,7 @@ const iconUrls = {
   image: imageUrl,
   info: infoUrl,
   list: listUrl,
+  "open-in-new": openInNewUrl,
   options: optionsUrl,
   play: playUrl,
   refresh: refreshUrl,
@@ -81,7 +97,9 @@ const iconUrls = {
   rotate: rotateUrl,
   save: saveUrl,
   "save-as": saveAsUrl,
+  "select-check-box": selectCheckBoxUrl,
   video: videoUrl,
+  "wallpaper-slideshow": wallpaperSlideshowUrl,
   "zoom-in": zoomInUrl,
   "zoom-out": zoomOutUrl,
   "real-size": realSizeUrl,

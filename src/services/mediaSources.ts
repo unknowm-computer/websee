@@ -5,6 +5,7 @@ import { isMacosArchiveMetadata, readZipEntryNames } from '@/services/zipFileNam
 import type { ArchiveIndex, ArchiveStorage, MediaCollection, MediaDirectoryNode, MediaItem, MediaItemKind } from '@/types/media'
 import {
   buildDirectoryTree,
+  compareDirectoryNodes,
   createMediaItem,
   getContentFileKind,
   getDirectoryPath,
@@ -14,7 +15,6 @@ import {
   isArchiveFileName,
   isRarArchiveFileName,
   isSupportedMediaFileName,
-  naturalCompare,
 } from '@/utils/media'
 
 const SCAN_YIELD_INTERVAL = 80
@@ -25,6 +25,7 @@ export interface DirectoryLevelResult {
   items: MediaItem[]
   children: MediaDirectoryNode[]
   handles: Map<string, FileSystemDirectoryHandle>
+  unsupportedFileHandles: FileSystemFileHandle[]
 }
 
 export interface LoadedDirectoryCollection {
@@ -55,54 +56,84 @@ async function yieldToBrowser(): Promise<void> {
   await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
 }
 
+function createFolderNode(name: string, path: string): MediaDirectoryNode {
+  return { id: `folder:${path}`, kind: 'folder', name, path, directCount: 0, children: [], loaded: false, expandable: true }
+}
+
+export async function readNewFolderChildren(
+  parent: MediaDirectoryNode, handle: FileSystemDirectoryHandle, names: readonly string[],
+): Promise<{ node: MediaDirectoryNode; handle: FileSystemDirectoryHandle }[]> {
+  const known = new Set(parent.children.filter(child => child.kind === 'folder').map(child => child.name))
+  const folders: { node: MediaDirectoryNode; handle: FileSystemDirectoryHandle }[] = []
+  for (const name of new Set(names)) {
+    if (known.has(name) || INTERNAL_DIRECTORY_NAMES.has(name)) continue
+    try {
+      const child = await handle.getDirectoryHandle(name)
+      folders.push({ node: createFolderNode(name, parent.path ? `${parent.path}/${name}` : name), handle: child })
+    } catch (error) {
+      // Another app may move or replace one output folder before the batch finishes.
+      if (!(error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'TypeMismatchError'))) throw error
+    }
+  }
+  return folders
+}
+
+async function readDirectoryFiles(
+  handles: readonly FileSystemFileHandle[], relativePath: string, skipUnavailable: boolean,
+): Promise<MediaItem[]> {
+  const items = new Array<MediaItem | undefined>(handles.length)
+  let nextIndex = 0
+  const workers = Array.from({ length: Math.min(FILE_METADATA_CONCURRENCY, handles.length) }, async () => {
+    while (nextIndex < handles.length) {
+      const index = nextIndex++
+      const handle = handles[index]
+      try {
+        const file = await handle.getFile()
+        const path = relativePath ? `${relativePath}/${file.name}` : file.name
+        items[index] = createMediaItem(file, path, '', handle)
+      } catch (error) {
+        if (skipUnavailable && error instanceof DOMException
+          && ['NotFoundError', 'NotAllowedError', 'NotReadableError', 'SecurityError'].includes(error.name)) continue
+        throw error
+      }
+    }
+  })
+  await Promise.all(workers)
+  return items.filter((item): item is MediaItem => item !== undefined)
+}
+
+export function loadUnsupportedFiles(handles: readonly FileSystemFileHandle[], directoryPath: string): Promise<MediaItem[]> {
+  // These handles may have been collected well before the user enabled the option.
+  return readDirectoryFiles(handles, directoryPath, true)
+}
+
 export async function loadDirectoryLevel(
   handle: FileSystemDirectoryHandle,
   relativePath: string,
 ): Promise<DirectoryLevelResult> {
-  const fileEntries: Array<{ entry: FileSystemFileHandle; path: string }> = []
+  const fileHandles: FileSystemFileHandle[] = []
+  const unsupportedFileHandles: FileSystemFileHandle[] = []
   const children: MediaDirectoryNode[] = []
   const handles = new Map<string, FileSystemDirectoryHandle>()
   let processed = 0
 
   for await (const [name, entry] of handle.entries()) {
     if (entry.kind === 'directory' && INTERNAL_DIRECTORY_NAMES.has(name)) continue
-    const path = relativePath ? `${relativePath}/${name}` : name
-
     if (entry.kind === 'directory') {
+      const path = relativePath ? `${relativePath}/${name}` : name
       handles.set(path, entry)
-      children.push({
-        id: `folder:${path}`,
-        kind: 'folder',
-        name,
-        path,
-        directCount: 0,
-        children: [],
-        loaded: false,
-        expandable: true,
-      })
+      children.push(createFolderNode(name, path))
     } else if (isSupportedMediaFileName(name)) {
-      fileEntries.push({ entry, path })
+      fileHandles.push(entry)
+    } else {
+      unsupportedFileHandles.push(entry)
     }
 
     processed += 1
     if (processed % SCAN_YIELD_INTERVAL === 0) await yieldToBrowser()
   }
 
-  const items = new Array<MediaItem>(fileEntries.length)
-  let nextFileIndex = 0
-  const workers = Array.from(
-    { length: Math.min(FILE_METADATA_CONCURRENCY, fileEntries.length) },
-    async () => {
-      while (nextFileIndex < fileEntries.length) {
-        const index = nextFileIndex
-        nextFileIndex += 1
-        const { entry, path } = fileEntries[index]
-        const file = await entry.getFile()
-        items[index] = createMediaItem(file, path, '', entry)
-      }
-    },
-  )
-  await Promise.all(workers)
+  const items = await readDirectoryFiles(fileHandles, relativePath, false)
 
   for (const item of items) {
     if (item.kind !== 'archive') continue
@@ -118,12 +149,9 @@ export async function loadDirectoryLevel(
     })
   }
 
-  children.sort((left, right) => {
-    if (left.kind !== right.kind) return left.kind === 'folder' ? -1 : 1
-    return naturalCompare(left.name, right.name)
-  })
+  children.sort(compareDirectoryNodes)
 
-  return { items, children, handles }
+  return { items, children, handles, unsupportedFileHandles }
 }
 
 export async function loadDirectoryHandle(
@@ -139,6 +167,7 @@ export async function loadDirectoryHandle(
     children: level.children,
     loaded: true,
     expandable: level.children.length > 0,
+    unsupportedFileHandles: level.unsupportedFileHandles,
   }
   const handles = new Map<string, FileSystemDirectoryHandle>([['', handle]])
   for (const [path, childHandle] of level.handles) handles.set(path, childHandle)
@@ -153,19 +182,18 @@ export function loadSelectedFiles(
   files: readonly File[],
   fileHandles: ReadonlyMap<string, FileSystemFileHandle> = new Map(),
 ): MediaCollection {
-  const mediaFiles = files.filter((file) => isSupportedMediaFileName(file.name))
-  const firstRelativePath = mediaFiles[0]?.webkitRelativePath ?? ''
+  const firstRelativePath = files.find(file => file.webkitRelativePath)?.webkitRelativePath ?? ''
   const rootName = firstRelativePath.split('/')[0] || '선택한 파일'
-  const items = mediaFiles.map((file) => {
+  const items: MediaItem[] = []
+  for (const file of files) {
     const relativePath = file.webkitRelativePath ?? ''
-    const path = relativePath.startsWith(`${rootName}/`)
-      ? relativePath.slice(rootName.length + 1)
-      : relativePath || file.name
+    if (!relativePath && !isSupportedMediaFileName(file.name)) continue
+    const path = relativePath.startsWith(`${rootName}/`) ? relativePath.slice(rootName.length + 1) : relativePath || file.name
+    if (relativePath && path.split('/').slice(0, -1).some(name => INTERNAL_DIRECTORY_NAMES.has(name))) continue
+    items.push(createMediaItem(file, path, '', fileHandles.get(getFileHandleLookupKey(file))))
+  }
 
-    return createMediaItem(file, path, '', fileHandles.get(getFileHandleLookupKey(file)))
-  })
-
-  return createCollection(rootName, mediaFiles.some((file) => file.webkitRelativePath) ? 'folder' : 'files', items)
+  return createCollection(rootName, firstRelativePath ? 'folder' : 'files', items)
 }
 
 export async function loadArchiveIndex(file: File): Promise<ArchiveIndex> {

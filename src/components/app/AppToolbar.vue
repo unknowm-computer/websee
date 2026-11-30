@@ -5,8 +5,13 @@ import type { MediaViewMode } from "@/types/media";
 interface Props {
   batchActive: boolean;
   canBatchTranslate: boolean;
+  canConvertImages: boolean;
+  canExtractArchives: boolean;
   canShowFileInfo: boolean;
   canRefresh: boolean;
+  hasCheckedMedia: boolean;
+  hasCheckedText: boolean;
+  showCheckboxes: boolean;
   showLabels: boolean;
   translationEnabled: boolean;
   viewMode: MediaViewMode;
@@ -17,11 +22,15 @@ defineProps<Props>();
 const emit = defineEmits<{
   (event: "open-directory"): void;
   (event: "open-files"): void;
-  (event: "open-archive"): void;
   (event: "refresh"): void;
   (event: "show-batch-translation"): void;
+  (event: "show-image-conversion"): void;
+  (event: "extract-archives"): void;
+  (event: "search-text"): void;
+  (event: "play-checked"): void;
   (event: "set-view", mode: MediaViewMode): void;
   (event: "show-file-info"): void;
+  (event: "toggle-checkboxes"): void;
   (event: "show-options"): void;
   (event: "show-help"): void;
 }>();
@@ -34,18 +43,17 @@ const emit = defineEmits<{
     role="toolbar"
     aria-label="파일 탐색 도구"
   >
-    <AppToolbarButton icon="folder-open" label="폴더" title="폴더 열기" @click="emit('open-directory')" />
+    <AppToolbarButton
+      icon="folder-open"
+      label="폴더"
+      title="폴더 열기"
+      @click="emit('open-directory')"
+    />
     <AppToolbarButton
       icon="file"
       label="파일"
-      title="이미지, 텍스트, 음악, 동영상 파일 열기"
+      title="이미지, 텍스트, PDF, 음악, 동영상 또는 압축파일 열기"
       @click="emit('open-files')"
-    />
-    <AppToolbarButton
-      icon="folder-zip"
-      label="압축파일"
-      title="ZIP, CBZ, RAR, CBR 또는 7z 열기"
-      @click="emit('open-archive')"
     />
     <AppToolbarButton
       icon="refresh"
@@ -77,9 +85,55 @@ const emit = defineEmits<{
     <span class="app-toolbar__separator" aria-hidden="true" />
 
     <AppToolbarButton
+      icon="select-check-box"
+      label="체크 선택"
+      title="파일 목록 체크박스 표시"
+      :class="{ 'is-pressed': showCheckboxes }"
+      :aria-pressed="showCheckboxes"
+      @click="emit('toggle-checkboxes')"
+    />
+    <AppToolbarButton
+      v-if="hasCheckedText"
+      icon="document-search"
+      label="파일에서 찾기"
+      title="체크한 텍스트·자막 파일에서 찾기"
+      aria-haspopup="dialog"
+      @click="emit('search-text')"
+    />
+    <AppToolbarButton
+      v-if="hasCheckedMedia"
+      icon="play"
+      label="연속 재생"
+      title="체크한 음악·동영상을 목록 순서대로 재생"
+      aria-haspopup="dialog"
+      @click="emit('play-checked')"
+    />
+
+    <span class="app-toolbar__separator" aria-hidden="true" />
+
+    <AppToolbarButton
+      icon="wallpaper-slideshow"
+      label="이미지 변환"
+      title="선택한 이미지의 형식·크기 변경 또는 무손실 최적화"
+      aria-haspopup="dialog"
+      :disabled="!canConvertImages"
+      @click="emit('show-image-conversion')"
+    />
+    <AppToolbarButton
+      icon="folder-zip"
+      label="압축 풀기"
+      title="선택했거나 열어 둔 압축파일 전체를 폴더에 풀기"
+      aria-haspopup="dialog"
+      :disabled="!canExtractArchives"
+      @click="emit('extract-archives')"
+    />
+
+    <span class="app-toolbar__separator" aria-hidden="true" />
+
+    <AppToolbarButton
       icon="info"
       label="파일 정보"
-      title="파일 정보 (I)"
+      title="선택한 항목의 파일 정보 (I)"
       aria-keyshortcuts="I"
       aria-haspopup="dialog"
       :disabled="!canShowFileInfo"
@@ -90,11 +144,11 @@ const emit = defineEmits<{
       <span class="app-toolbar__separator" aria-hidden="true" />
 
       <AppToolbarButton
-        icon="auto"
+        icon="translate"
         label="일괄 번역"
         :class="{ 'is-pressed': batchActive }"
         :aria-pressed="batchActive"
-        title="현재 폴더의 이미지와 압축파일을 일괄 번역"
+        title="체크한 항목 또는 현재 폴더 일괄 번역"
         :disabled="!canBatchTranslate"
         @click="emit('show-batch-translation')"
       />
@@ -102,11 +156,21 @@ const emit = defineEmits<{
 
     <span class="app-toolbar__separator" aria-hidden="true" />
 
-    <AppToolbarButton icon="options" label="옵션" title="WebSee 옵션" @click="emit('show-options')" />
+    <AppToolbarButton
+      icon="options"
+      label="옵션"
+      title="WebSee 옵션"
+      @click="emit('show-options')"
+    />
 
     <span class="app-toolbar__separator" aria-hidden="true" />
 
-    <AppToolbarButton icon="help" label="도움말" title="단축키와 사용 방법" @click="emit('show-help')" />
+    <AppToolbarButton
+      icon="help"
+      label="도움말"
+      title="단축키와 사용 방법"
+      @click="emit('show-help')"
+    />
   </div>
 </template>
 
@@ -173,5 +237,4 @@ const emit = defineEmits<{
     display: none;
   }
 }
-
 </style>

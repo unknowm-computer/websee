@@ -17,6 +17,8 @@ import { CODEMIRROR_CSP_NONCE } from '@/utils/contentSecurityPolicy'
 interface Props {
   format: string
   modelValue: string
+  initialLine?: number
+  initialColumn?: number
 }
 
 const props = defineProps<Props>()
@@ -110,6 +112,11 @@ onMounted(async () => {
 
   await nextTick()
   editorView.focus()
+  if (props.initialLine && props.initialLine <= editorView.state.doc.lines) {
+    const line = editorView.state.doc.line(props.initialLine)
+    const anchor = line.from + Math.min(props.initialColumn ?? 0, line.length)
+    editorView.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+  }
 })
 
 watch(

@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import FileItemCheckbox from '@/components/common/FileItemCheckbox.vue'
 import SvgIcon from '@/components/common/SvgIcon.vue'
 import type { MediaItem } from '@/types/media'
-import { isPlayableItem } from '@/utils/media'
+import { isCheckableItem, isPlayableItem } from '@/utils/media'
 
 interface Props {
   items: MediaItem[]
   selectedId?: string
+  showCheckboxes: boolean
+  checkedIds: ReadonlySet<string>
   getUrl: (item: MediaItem) => string
   getArchiveThumbnailUrl?: (item: MediaItem) => string | undefined
 }
@@ -15,6 +18,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const emit = defineEmits<{
+  (event: 'check', id: string, checked: boolean): void
   (event: 'select', id: string): void
   (event: 'open', id: string): void
   (event: 'dimensions', item: MediaItem, width: number, height: number): void
@@ -102,7 +106,7 @@ function moveSelectionByKey(key: string): boolean {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (!moveSelectionByKey(event.key)) return
+  if (event.target instanceof HTMLInputElement || !moveSelectionByKey(event.key)) return
   event.preventDefault()
   event.stopPropagation()
 }
@@ -170,76 +174,93 @@ defineExpose({ moveSelectionByKey, viewportItems })
     @keydown="handleKeydown"
   >
     <div class="thumbnail-grid__track" :style="{ height: `${trackHeight}px` }">
-      <button
+      <div
         v-for="entry in visibleItems"
         :key="entry.item.id"
-        type="button"
-        class="thumbnail-grid__item"
-        :class="{ 'is-selected': selectedId === entry.item.id }"
+        class="thumbnail-grid__entry"
         :style="entry.style"
-        :title="entry.item.path"
-        @click="emit('select', entry.item.id)"
-        @dblclick="emit('open', entry.item.id)"
       >
-        <span
-          class="thumbnail-grid__image-frame"
+        <button
+          type="button"
+          class="thumbnail-grid__item"
           :class="{
-            'is-archive': entry.item.kind === 'archive',
-            'is-archive-entry': entry.item.kind === 'archive-entry',
-            'is-archive-parent': entry.item.kind === 'archive-parent',
-            'is-folder': entry.item.kind === 'folder' || entry.item.kind === 'folder-parent',
-            'is-text': entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry',
+            'is-selected': selectedId === entry.item.id,
+            'is-unsupported': entry.item.kind === 'unsupported',
           }"
+          :title="entry.item.path"
+          @focus="selectedId !== entry.item.id && emit('select', entry.item.id)"
+          @click="emit('select', entry.item.id)"
+          @dblclick="emit('open', entry.item.id)"
         >
-          <img
-            v-if="entry.thumbnailUrl"
-            :src="entry.thumbnailUrl"
-            :alt="entry.item.name"
-            draggable="false"
-            decoding="async"
-            @load="handleImageLoad($event, entry.item)"
-          />
-          <span v-else-if="entry.item.kind === 'archive'" class="thumbnail-grid__archive-icon" aria-hidden="true">
-            <SvgIcon name="folder-zip" :size="58" />
-            <i>{{ entry.item.format }}</i>
-          </span>
           <span
-            v-else-if="entry.item.kind === 'archive-parent' || entry.item.kind === 'folder' || entry.item.kind === 'folder-parent'"
-            class="thumbnail-grid__folder-icon"
-            aria-hidden="true"
+            class="thumbnail-grid__image-frame"
+            :class="{
+              'is-archive': entry.item.kind === 'archive',
+              'is-archive-entry': entry.item.kind === 'archive-entry',
+              'is-archive-parent': entry.item.kind === 'archive-parent',
+              'is-folder': entry.item.kind === 'folder' || entry.item.kind === 'folder-parent',
+              'is-text': entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry',
+            }"
           >
-            <SvgIcon
-              :name="entry.item.kind === 'folder' ? 'folder' : 'folder-open'"
-              :size="64"
+            <img
+              v-if="entry.thumbnailUrl"
+              :src="entry.thumbnailUrl"
+              :alt="entry.item.name"
+              draggable="false"
+              decoding="async"
+              @load="handleImageLoad($event, entry.item)"
             />
+            <span v-else-if="entry.item.kind === 'archive'" class="thumbnail-grid__archive-icon" aria-hidden="true">
+              <SvgIcon name="folder-zip" :size="58" />
+              <i>{{ entry.item.format }}</i>
+            </span>
+            <span
+              v-else-if="entry.item.kind === 'archive-parent' || entry.item.kind === 'folder' || entry.item.kind === 'folder-parent'"
+              class="thumbnail-grid__folder-icon"
+              aria-hidden="true"
+            >
+              <SvgIcon
+                :name="entry.item.kind === 'folder' ? 'folder' : 'folder-open'"
+                :size="64"
+              />
+            </span>
+            <span v-else-if="entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry'" class="thumbnail-grid__text-icon" aria-hidden="true">
+              <SvgIcon name="docs" :size="58" />
+            </span>
+            <SvgIcon v-else-if="isPlayableItem(entry.item)" :name="entry.item.kind" :size="58" />
+            <span v-else class="thumbnail-grid__entry-icon" aria-hidden="true">
+              <SvgIcon :name="entry.item.kind === 'image' || entry.item.kind === 'archive-entry' ? 'image' : 'file'" :size="58" />
+            </span>
           </span>
-          <span v-else-if="entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry'" class="thumbnail-grid__text-icon" aria-hidden="true">
-            <SvgIcon name="docs" :size="58" />
-          </span>
-          <SvgIcon v-else-if="isPlayableItem(entry.item)" :name="entry.item.kind" :size="58" />
-          <span v-else class="thumbnail-grid__entry-icon" aria-hidden="true">
-            <SvgIcon name="image" :size="58" />
-          </span>
-        </span>
-        <span class="thumbnail-grid__name">{{ entry.item.name }}</span>
-        <span class="thumbnail-grid__meta">
-          <template v-if="entry.item.kind === 'archive-parent' || entry.item.kind === 'folder-parent'">
-            상위 폴더로
-          </template>
-          <template v-else-if="entry.item.kind === 'folder'">폴더</template>
-          <template v-else>
-            {{ entry.item.format }}
-            <template v-if="entry.item.kind === 'archive'"> · 압축파일</template>
-            <template v-else-if="isPlayableItem(entry.item)"> · {{ entry.item.kind === 'audio' ? '음악' : '동영상' }}</template>
-            <template v-else-if="entry.item.kind === 'text'"> · 텍스트</template>
-            <template v-else-if="entry.item.kind === 'archive-text-entry'"> · 압축 텍스트</template>
-            <template v-else-if="entry.item.kind === 'archive-entry'"> · 압축 이미지</template>
-            <template v-if="entry.item.width && entry.item.height">
-              · {{ entry.item.width }}×{{ entry.item.height }}
+          <span class="thumbnail-grid__name">{{ entry.item.name }}</span>
+          <span class="thumbnail-grid__meta">
+            <template v-if="entry.item.kind === 'archive-parent' || entry.item.kind === 'folder-parent'">
+              상위 폴더로
             </template>
-          </template>
-        </span>
-      </button>
+            <template v-else-if="entry.item.kind === 'folder'">폴더</template>
+            <template v-else>
+              {{ entry.item.format }}
+              <template v-if="entry.item.kind === 'archive'"> · 압축파일</template>
+              <template v-else-if="isPlayableItem(entry.item)"> · {{ entry.item.kind === 'audio' ? '음악' : '동영상' }}</template>
+              <template v-else-if="entry.item.kind === 'text'"> · 텍스트</template>
+              <template v-else-if="entry.item.kind === 'archive-text-entry'"> · 압축 텍스트</template>
+              <template v-else-if="entry.item.kind === 'archive-entry'"> · 압축 이미지</template>
+              <template v-if="entry.item.width && entry.item.height">
+                · {{ entry.item.width }}×{{ entry.item.height }}
+              </template>
+            </template>
+          </span>
+        </button>
+        <FileItemCheckbox
+          v-if="showCheckboxes && entry.item.kind !== 'archive-parent' && entry.item.kind !== 'folder-parent'"
+          class="thumbnail-grid__check"
+          :label="`${entry.item.name} 체크`"
+          :checked="checkedIds.has(entry.item.id)"
+          :disabled="!isCheckableItem(entry.item)"
+          :title="!isCheckableItem(entry.item) ? '일괄 작업을 지원하지 않는 파일 형식입니다.' : undefined"
+          @check="emit('check', entry.item.id, $event)"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -262,8 +283,18 @@ defineExpose({ moveSelectionByKey, viewportItems })
     min-width: 100%;
   }
 
-  &__item {
+  &__entry {
     position: absolute;
+  }
+
+  &__check {
+    top: 7px;
+    left: 7px;
+    background: var(--color-light);
+  }
+
+  &__item {
+    width: 100%;
     display: grid;
     grid-template-rows: 102px 20px 17px;
     gap: 2px;
@@ -286,6 +317,15 @@ defineExpose({ moveSelectionByKey, viewportItems })
       border-color: var(--color-selection);
       outline: 1px dotted var(--color-selection-dark);
       outline-offset: -3px;
+    }
+
+    &.is-unsupported {
+      --file-text-color: var(--color-disabled);
+
+      &:hover,
+      &.is-selected {
+        --file-text-color: var(--color-muted);
+      }
     }
   }
 
@@ -363,12 +403,13 @@ defineExpose({ moveSelectionByKey, viewportItems })
   }
 
   &__name {
+    color: var(--file-text-color, inherit);
     font-weight: 700;
   }
 
   &__meta {
     font-size: 11px;
-    color: var(--color-muted);
+    color: var(--file-text-color, var(--color-muted));
   }
 }
 </style>

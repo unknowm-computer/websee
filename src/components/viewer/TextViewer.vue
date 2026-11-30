@@ -9,6 +9,7 @@ import {
 } from "vue";
 
 import SvgIcon from "@/components/common/SvgIcon.vue";
+import { getTextSearchLocation } from "@/services/textFileSearch";
 import type { TextEditorActivityStatus } from "@/services/textEditorStatus";
 import {
   readTextFile,
@@ -30,6 +31,8 @@ const TextEditor = defineAsyncComponent(
 
 interface Props {
   item: MediaItem;
+  initialLine?: number;
+  initialQuery?: string;
 }
 
 const props = defineProps<Props>();
@@ -41,6 +44,7 @@ const emit = defineEmits<{
 
 const root = ref<HTMLElement>();
 const contentElement = ref<HTMLElement>();
+const searchMark = ref<HTMLElement>();
 const content = ref<TextFileContent>();
 const editedText = ref("");
 const savedText = ref("");
@@ -86,6 +90,12 @@ const encodingStatusText = computed(() => {
 const editorFormat = computed(() =>
   getExtension(props.item.name).toUpperCase(),
 );
+const searchLocation = computed(() => content.value && props.initialLine
+  ? getTextSearchLocation(content.value.text, props.initialLine, props.initialQuery)
+  : undefined);
+watch([searchMark, searchLocation], ([mark]) => {
+  mark?.scrollIntoView({ block: "center" });
+}, { flush: "post" });
 const editorActivityText = computed(() => {
   const status = editorActivityStatus.value;
   if (!status) return "";
@@ -450,12 +460,16 @@ onMounted(async () => {
       translate="no"
       :model-value="editedText"
       :format="editorFormat"
+      :initial-line="initialLine"
+      :initial-column="searchLocation?.column"
       @activity-status="updateEditorActivityStatus"
       @update:model-value="updateEditedText"
     />
-    <pre v-else ref="contentElement" class="text-viewer__content" translate="yes">{{
-      content?.text
-    }}</pre>
+    <pre v-else ref="contentElement" class="text-viewer__content" translate="yes"><template v-if="content && searchLocation">{{
+      content.text.slice(0, searchLocation.from)
+    }}<mark ref="searchMark">{{ content.text.slice(searchLocation.from, searchLocation.to) }}</mark>{{
+      content.text.slice(searchLocation.to)
+    }}</template><template v-else>{{ content?.text }}</template></pre>
 
     <footer class="notranslate" translate="no">
       <span class="status-cell">{{ formatBytes(item.size) }}</span>
@@ -540,6 +554,11 @@ onMounted(async () => {
     overflow-wrap: anywhere;
     tab-size: 4;
     background: #fff;
+
+    mark {
+      color: inherit;
+      background: var(--color-highlight);
+    }
   }
 
   &__state {
