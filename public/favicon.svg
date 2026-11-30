@@ -1,15 +1,84 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <clipPath id="frame">
-      <rect x="7" y="7" width="50" height="50" />
+    <linearGradient id="bg" x1="12" y1="4" x2="52" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2b86ea" />
+      <stop offset="55%" stop-color="#0f55ad" />
+      <stop offset="100%" stop-color="#07316b" />
+    </linearGradient>
+    <linearGradient id="bgShine" x1="32" y1="2" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="42" cy="22" r="12.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe580" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#ffe580" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="sun" x1="37" y1="16" x2="47" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff4b8" />
+      <stop offset="100%" stop-color="#ffbe3b" />
+    </linearGradient>
+    <linearGradient id="peakBack" x1="43" y1="32" x2="43" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7ec1ff" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#2d76c9" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="peakFront" x1="25" y1="27" x2="25" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#b4d5fa" />
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="2" y="2" width="60" height="60" rx="15" />
     </clipPath>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="5" fill="#f4f1e9" stroke="#0b2f72" stroke-width="4" />
-  <g clip-path="url(#frame)">
-    <rect x="7" y="7" width="50" height="50" fill="#5287b8" />
-    <circle cx="45" cy="19" r="8" fill="#ffdf79" stroke="#f4bd3e" stroke-width="2" />
-    <path d="M7 48 20 31 31 43 42 25 57 45V57H7Z" fill="#315f48" />
-    <path d="m23 57 19-32 9 32Z" fill="#7f9d6c" />
+
+  <g clip-path="url(#squircle)">
+    <rect x="2" y="2" width="60" height="60" fill="url(#bg)" />
+    <rect x="2" y="2" width="60" height="30" fill="url(#bgShine)" />
+
+    <circle cx="42" cy="22" r="12.5" fill="url(#sunGlow)" />
+    <circle cx="42" cy="22" r="6" fill="url(#sun)" />
+
+    <path
+      d="M27 62 L41.5 37.5 Q44.5 32.5 48 37 L64 56 V62 Z"
+      fill="url(#peakBack)"
+    />
+    <path
+      d="M0 56 L20.5 30.5 Q24.5 25.5 28.5 30.5 L53 62 H0 Z"
+      fill="url(#peakFront)"
+    />
+
+    <g
+      fill="none"
+      stroke="#ffffff"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-opacity="0.76"
+    >
+      <path d="M10.5 16.5 V12.8 Q10.5 10.5 12.8 10.5 H16.5" />
+      <path d="M47.5 10.5 H51.2 Q53.5 10.5 53.5 12.8 V16.5" />
+    </g>
   </g>
-  <rect x="7" y="7" width="50" height="50" fill="none" stroke="#1f568e" stroke-width="2" />
+
+  <rect
+    x="2.75"
+    y="2.75"
+    width="58.5"
+    height="58.5"
+    rx="14.25"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.22"
+    stroke-width="1.5"
+  />
+  <rect
+    x="2"
+    y="2"
+    width="60"
+    height="60"
+    rx="15"
+    fill="none"
+    stroke="#083066"
+    stroke-opacity="0.24"
+    stroke-width="1"
+  />
 </svg>
