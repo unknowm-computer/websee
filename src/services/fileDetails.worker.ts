@@ -2,10 +2,20 @@ import mediaInfoFactory, { type MediaInfo, type MediaInfoResult } from 'mediainf
 import wasmUrl from 'mediainfo.js/MediaInfoModule.wasm?url'
 
 import type { FileDetails, FileDetailsRequest } from './fileDetails'
+import { getMusicFields } from './musicMetadata'
+import { getPhotoFields } from './photoMetadata'
 import { readTextFileDetails } from './textFile'
+import { readWebpExif } from './webpExif'
 
 const numbers = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 })
 let parser: MediaInfo<'object'> | undefined
+
+async function analyzeBlob(blob: Blob): Promise<MediaInfoResult> {
+  // Requests are sequential. analyzeData resets the parser for each new file.
+  parser ??= await mediaInfoFactory({ locateFile: () => wasmUrl })
+  return parser.analyzeData(blob.size, async (size, offset) =>
+    new Uint8Array(await blob.slice(offset, offset + size).arrayBuffer()))
+}
 
 function mediaDetails(result: MediaInfoResult, kind: FileDetailsRequest['kind']): FileDetails {
   const tracks = result.media?.track ?? []
@@ -61,18 +71,35 @@ function mediaDetails(result: MediaInfoResult, kind: FileDetailsRequest['kind'])
   return details
 }
 
-self.onmessage = async ({ data: { file, kind } }: MessageEvent<FileDetailsRequest>): Promise<void> => {
+self.onmessage = async ({ data: { file, kind, includeMusicTags } }: MessageEvent<FileDetailsRequest>): Promise<void> => {
   try {
     let details: FileDetails
     if (kind === 'text') {
       const { encoding, lineEndings } = await readTextFileDetails(file)
       details = { fields: [{ label: '인코딩', value: encoding }, { label: '줄바꿈', value: lineEndings }] }
     } else {
-      // Requests are sequential. analyzeData resets the parser for each new file.
-      parser ??= await mediaInfoFactory({ locateFile: () => wasmUrl })
-      const result = await parser.analyzeData(file.size, async (size, offset) =>
-        new Uint8Array(await file.slice(offset, offset + size).arrayBuffer()))
+      const result = await analyzeBlob(file)
       details = mediaDetails(result, kind)
+      if (kind === 'image') {
+        let general = result.media?.track.find(track => track['@type'] === 'General')
+        if (general?.Format === 'WebP') {
+          // MediaInfo reads TIFF EXIF directly but does not unpack it from WebP.
+          try {
+            const exif = await readWebpExif(file)
+            if (exif) {
+              const metadata = await analyzeBlob(exif)
+              general = metadata.media?.track.find(track => track['@type'] === 'General') ?? general
+            }
+          } catch {
+            // Preserve the image's format details even if its EXIF is unreadable.
+          }
+        }
+        details.metadataFields = getPhotoFields(general)
+      } else if (kind === 'audio' && includeMusicTags && parser) {
+        // Object output converts track/disc strings such as "3/12" to integers.
+        // The raw report from the same scan preserves both numbers.
+        details.metadataFields = getMusicFields(parser.inform())
+      }
     }
     self.postMessage(details)
   } catch {

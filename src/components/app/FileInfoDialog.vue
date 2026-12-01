@@ -45,7 +45,7 @@ watch(item, async (item, _, onCleanup) => {
     if (isPlayableItem(item) && item.duration === undefined && result?.duration !== undefined) {
       emit('duration', item, result.duration)
     }
-    detailsStatus.value = result?.fields.length ? '' : '추가 형식 정보를 확인할 수 없습니다.'
+    detailsStatus.value = result?.fields.length || result?.metadataFields?.length ? '' : '추가 형식 정보를 확인할 수 없습니다.'
   }
 
   detailsStatus.value = '형식 정보를 읽는 중입니다…'
@@ -59,7 +59,7 @@ watch(item, async (item, _, onCleanup) => {
     worker = createFileDetailsWorker()
     worker.onmessage = (event: MessageEvent<FileDetails | null>) => finish(event.data)
     worker.onerror = () => finish(null)
-    worker.postMessage({ file, kind: fileKind } satisfies FileDetailsRequest)
+    worker.postMessage({ file, kind: fileKind, includeMusicTags: fileKind === 'audio' } satisfies FileDetailsRequest)
   } catch {
     finish(null)
   }
@@ -78,29 +78,39 @@ const resolution = computed(() => {
   <AppDialog :title="item ? '파일 상세 정보' : '선택 항목 정보'" panel-class="file-info-dialog" @close="emit('close')">
     <template #title-icon><SvgIcon name="info" :size="17" /></template>
     <FileSelectionSummary v-if="!item" :items="items" :load-file="loadFile" />
-    <dl v-else class="file-info-dialog__fields">
-      <dt>파일명</dt><dd>{{ item.name }}</dd>
-      <dt>경로</dt><dd>{{ path }}</dd>
-      <dt>형식</dt><dd>{{ kindLabels[kind] }} ({{ item.format }})</dd>
-      <dt>크기</dt>
-      <dd>
-        {{ formatBytes(item.size) }}
-        <template v-if="item.size >= 1024">({{ numberFormat.format(item.size) }}바이트)</template>
-      </dd>
-      <dt>{{ item.archiveEntryPath ? '압축파일 수정일' : '수정일' }}</dt><dd>{{ modified }}</dd>
-      <template v-if="kind === 'image' || kind === 'video'">
-        <dt>해상도</dt><dd>{{ resolution }}</dd>
-      </template>
-      <template v-if="isPlayableItem(item)">
-        <dt>재생 시간</dt><dd>{{ formatDuration(item.duration ?? details?.duration) }}</dd>
-      </template>
-      <template v-for="field in details?.fields" :key="field.label">
-        <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
-      </template>
-      <template v-if="detailsStatus">
-        <dt>형식 정보</dt><dd role="status">{{ detailsStatus }}</dd>
-      </template>
-    </dl>
+    <div v-else class="file-info-dialog__body">
+      <dl class="file-info-dialog__fields">
+        <dt>파일명</dt><dd>{{ item.name }}</dd>
+        <dt>경로</dt><dd>{{ path }}</dd>
+        <dt>형식</dt><dd>{{ kindLabels[kind] }} ({{ item.format }})</dd>
+        <dt>크기</dt>
+        <dd>
+          {{ formatBytes(item.size) }}
+          <template v-if="item.size >= 1024">({{ numberFormat.format(item.size) }}바이트)</template>
+        </dd>
+        <dt>{{ item.archiveEntryPath ? '압축파일 수정일' : '수정일' }}</dt><dd>{{ modified }}</dd>
+        <template v-if="kind === 'image' || kind === 'video'">
+          <dt>해상도</dt><dd>{{ resolution }}</dd>
+        </template>
+        <template v-if="isPlayableItem(item)">
+          <dt>재생 시간</dt><dd>{{ formatDuration(item.duration ?? details?.duration) }}</dd>
+        </template>
+        <template v-for="field in details?.fields" :key="field.label">
+          <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+        </template>
+        <template v-if="detailsStatus">
+          <dt>형식 정보</dt><dd role="status">{{ detailsStatus }}</dd>
+        </template>
+      </dl>
+      <section v-if="details?.metadataFields?.length" class="file-info-dialog__metadata">
+        <h3>{{ kind === 'audio' ? '음악 태그' : '촬영 정보' }}</h3>
+        <dl class="file-info-dialog__fields">
+          <template v-for="field in details.metadataFields" :key="field.label">
+            <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+          </template>
+        </dl>
+      </section>
+    </div>
   </AppDialog>
 </template>
 
@@ -111,13 +121,26 @@ const resolution = computed(() => {
   width: min(480px, 100%);
   max-height: 100%;
 
+  &__body {
+    padding: 14px;
+    overflow: auto;
+  }
+
+  &__metadata {
+    margin-top: 14px;
+    border-top: 1px solid var(--color-shadow);
+
+    h3 {
+      margin: 12px 0 8px;
+      font-size: inherit;
+    }
+  }
+
   &__fields {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 8px 16px;
-    padding: 14px;
     margin: 0;
-    overflow: auto;
 
     dt {
       color: var(--color-muted);

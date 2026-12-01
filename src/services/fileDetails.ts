@@ -5,6 +5,7 @@ export interface FileDetailField {
 
 export interface FileDetails {
   fields: FileDetailField[]
+  metadataFields?: FileDetailField[]
   width?: number
   height?: number
   duration?: number
@@ -13,6 +14,7 @@ export interface FileDetails {
 export interface FileDetailsRequest {
   file: File
   kind: 'text' | 'audio' | 'video' | 'image'
+  includeMusicTags?: boolean
 }
 
 export function createFileDetailsWorker(): Worker {
