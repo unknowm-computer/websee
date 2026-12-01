@@ -6,6 +6,7 @@ import ViewerToolbarMenu from "@/components/viewer/ViewerToolbarMenu.vue";
 import type { ViewerBackground } from "@/utils/viewerPreferences";
 
 interface Props {
+  conversionDisabled: boolean;
   enhancementActive: boolean;
   enhancementDisabled: boolean;
   enhancementLabel: string;
@@ -16,6 +17,7 @@ interface Props {
 
 defineProps<Props>();
 const emit = defineEmits<{
+  (event: "convert"): void;
   (event: "rotate"): void;
   (event: "toggle-enhancement"): void;
   (event: "toggle-half-pages"): void;
@@ -91,6 +93,15 @@ const backgrounds = [
           {{ choice.label }}
         </button>
       </div>
+      <hr role="separator" />
+      <button
+        type="button" role="menuitem" tabindex="-1"
+        :disabled="conversionDisabled"
+        @click="close($event); emit('convert')"
+      >
+        <SvgIcon name="wallpaper-slideshow" :size="18" />
+        이미지 변환…
+      </button>
     </template>
   </ViewerToolbarMenu>
 </template>

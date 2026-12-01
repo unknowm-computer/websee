@@ -21,6 +21,7 @@ import ImageViewMenu from "@/components/viewer/ImageViewMenu.vue";
 import { useImageTranslation } from "@/composables/useImageTranslation";
 import { useRegionOcr } from "@/composables/useRegionOcr";
 import { useViewerPages } from "@/composables/useViewerPages";
+import { isConvertibleImageName } from "@/services/imageConversion";
 import {
   createImageEnhancementRenderer,
   isAnimatedGif,
@@ -65,6 +66,7 @@ interface Props {
     result: ImageTranslationResult,
   ) => Promise<void>;
   slideshowPreference: ViewerSlideshowPreference;
+  suspended: boolean;
   translationDisabled?: boolean;
   translationEnabled: boolean;
 }
@@ -78,6 +80,7 @@ const STAGE_PADDING = 16;
 
 const emit = defineEmits<{
   (event: "close"): void;
+  (event: "convert", item: MediaItem): void;
   (event: "select", id: string): void;
   (event: "dimensions", item: MediaItem, width: number, height: number): void;
 }>();
@@ -645,6 +648,7 @@ function returnPointerFocusToViewer(event: MouseEvent): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
+  if (props.suspended) return;
   if (event.key === "F5") {
     event.preventDefault();
     event.stopPropagation();
@@ -746,7 +750,7 @@ function advanceSlideshow(): void {
 
 function syncSlideshowTimer(): void {
   stopSlideshowTimer();
-  if (!props.slideshowPreference.enabled || !slideshowActive.value || regionOcrActive.value) return;
+  if (!props.slideshowPreference.enabled || !slideshowActive.value || regionOcrActive.value || props.suspended) return;
   slideshowTimer = window.setInterval(
     advanceSlideshow,
     props.slideshowPreference.intervalSeconds * 1000,
@@ -757,6 +761,7 @@ watch(
   [
     slideshowActive,
     regionOcrActive,
+    () => props.suspended,
     () => props.slideshowPreference.enabled,
     () => props.slideshowPreference.intervalSeconds,
   ],
@@ -861,12 +866,14 @@ onBeforeUnmount(() => {
       />
       <span class="image-viewer__separator" />
       <ImageViewMenu
+        :conversion-disabled="!currentItem || !isConvertibleImageName(currentItem.name)"
         :enhancement-active="imageEnhancementActive"
         :enhancement-disabled="!currentItem || imageFailed || !imageEnhancementSupported"
         :enhancement-label="imageEnhancementButtonLabel"
         :half-pages="halfPages"
         :right-first="rightFirst"
         :background="background"
+        @convert="currentItem && emit('convert', currentItem)"
         @rotate="rotateClockwise"
         @toggle-enhancement="toggleImageEnhancement"
         @toggle-half-pages="togglePageMode"

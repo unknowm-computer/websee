@@ -30,9 +30,9 @@ interface Props {
 const props = defineProps<Props>();
 
 const emit = defineEmits<{
-  (event: "check", id: string, checked: boolean): void;
+  (event: "check", id: string, checked: boolean, extendRange: boolean): void;
   (event: "check-all", checked: boolean): void;
-  (event: "select", id: string): void;
+  (event: "select", id: string, extendRange?: boolean): void;
   (event: "open", id: string): void;
   (event: "set-sort", key: MediaSortKey): void;
   (event: "request-dimensions", item: MediaItem): void;
@@ -252,7 +252,7 @@ defineExpose({ viewportItems });
           :style="{ gridTemplateColumns }"
           :title="entry.item.path"
           @focus="selectedId !== entry.item.id && emit('select', entry.item.id)"
-          @click="emit('select', entry.item.id)"
+          @click="emit('select', entry.item.id, $event.shiftKey)"
           @dblclick="emit('open', entry.item.id)"
         >
           <span class="file-list__name">
@@ -328,10 +328,11 @@ defineExpose({ viewportItems });
           v-if="showCheckboxes && entry.item.kind !== 'archive-parent' && entry.item.kind !== 'folder-parent'"
           class="file-list__check"
           :label="`${entry.item.name} 체크`"
+          range-selectable
           :checked="checkedIds.has(entry.item.id)"
           :disabled="!isCheckableItem(entry.item)"
           :title="!isCheckableItem(entry.item) ? '일괄 작업을 지원하지 않는 파일 형식입니다.' : undefined"
-          @check="emit('check', entry.item.id, $event)"
+          @check="(checked, extendRange) => emit('check', entry.item.id, checked, extendRange)"
         />
       </div>
     </div>

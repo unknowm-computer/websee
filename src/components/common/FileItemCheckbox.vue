@@ -7,12 +7,21 @@ interface Props {
   indeterminate?: boolean;
   disabled?: boolean;
   highlight?: boolean;
+  rangeSelectable?: boolean;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 const emit = defineEmits<{
-  (event: "check", checked: boolean): void;
+  (event: "check", checked: boolean, extendRange: boolean): void;
 }>();
+
+function handleClick(event: MouseEvent): void {
+  const input = event.currentTarget as HTMLInputElement;
+  const extendRange = Boolean(props.rangeSelectable && event.shiftKey);
+  // A range always includes its endpoint, even when the native click toggled it off.
+  if (extendRange) input.checked = true;
+  emit("check", input.checked, extendRange);
+}
 </script>
 
 <template>
@@ -23,7 +32,7 @@ const emit = defineEmits<{
       :checked="checked"
       :indeterminate="indeterminate"
       :disabled="disabled"
-      @change="emit('check', ($event.target as HTMLInputElement).checked)"
+      @click="handleClick"
     />
     <SvgIcon
       :name="

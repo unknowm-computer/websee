@@ -119,9 +119,10 @@ const collection = ref<MediaCollection>();
 const selectedDirectory = ref("");
 const selectedItemId = ref<string>();
 const viewMode = ref<MediaViewMode>(readViewMode());
-const showCheckboxes = ref(false);
+const showCheckboxes = ref(readBooleanPreference("websee-show-checkboxes", false));
 const showAllFiles = ref(readBooleanPreference("websee-show-all-files", false));
 const checkedItemIds = reactive(new Set<string>());
+let checkAnchorId: string | undefined;
 const sortKey = ref<MediaSortKey>(readSortKey());
 const sortAscending = ref(readBooleanPreference("websee-sort-ascending", true));
 const showToolbarLabels = ref(readBooleanPreference("websee-toolbar-labels", true));
@@ -373,6 +374,10 @@ const archiveBrowserItems = computed(() => {
 const browserItems = computed(() =>
   archiveBrowsing.value ? archiveBrowserItems.value : folderBrowserItems.value,
 );
+const playbackNavigationItems = computed(() => {
+  if (!playbackItem.value) return [];
+  return playbackQueue.value.length ? playbackQueue.value : browserItems.value.filter(isPlayableItem);
+});
 const statusItems = computed(() =>
   archiveBrowsing.value ? archiveDirectoryItems.value : directoryItems.value,
 );
@@ -1152,7 +1157,11 @@ function selectItem(id: string): void {
   if (selectedItem.value) void ensureDimensions(selectedItem.value);
 }
 
-function selectBrowserItem(id: string): void {
+function selectBrowserItem(id: string, extendRange?: boolean): void {
+  if (showCheckboxes.value && extendRange !== undefined) {
+    if (extendRange) checkItemRange(id);
+    else checkAnchorId = id;
+  }
   if (archiveBrowsing.value) {
     archiveSelectedItemId.value = id;
     const item = browserItems.value.find((candidate) => candidate.id === id);
@@ -1713,6 +1722,8 @@ function openViewer(id?: string, slideshow = false): void {
   }
 
   if (isPlayableItem(item)) {
+    // Return focus to the list on close without reselecting the original track.
+    document.activeElement?.closest<HTMLElement>(".file-list, .thumbnail-grid")?.focus({ preventScroll: true });
     playbackQueue.value = [];
     playItem(item);
     return;
@@ -1800,8 +1811,7 @@ function closePlayback(): void {
   playbackQueue.value = [];
 }
 
-function showImageConversion(): void {
-  const selection = conversionSelection.value;
+function showImageConversion(selection = conversionSelection.value): void {
   if (!selection.items.length) return;
   imageConversion.value = selection;
   if (selection.items.length === 1) void ensureDimensions(selection.items[0]);
@@ -2090,12 +2100,33 @@ async function setShowAllFiles(enabled: boolean): Promise<void> {
   }
 }
 
-function setItemChecked(id: string, checked: boolean): void {
-  if (!checked) checkedItemIds.delete(id);
-  else if (checkableItems.value.some(item => item.id === id)) checkedItemIds.add(id);
+function checkItemRange(id: string): void {
+  const items = checkableItems.value;
+  const end = items.findIndex(item => item.id === id);
+  if (end < 0) return;
+  let start = items.findIndex(item => item.id === checkAnchorId);
+  if (start < 0) {
+    checkAnchorId = id;
+    start = end;
+  }
+  for (let index = Math.min(start, end); index <= Math.max(start, end); index++) {
+    checkedItemIds.add(items[index].id);
+  }
+}
+
+function setItemChecked(id: string, checked: boolean, extendRange = false): void {
+  if (extendRange) {
+    checkItemRange(id);
+    return;
+  }
+  if (!checkableItems.value.some(item => item.id === id)) return;
+  checkAnchorId = id;
+  if (checked) checkedItemIds.add(id);
+  else checkedItemIds.delete(id);
 }
 
 function setAllItemsChecked(checked: boolean): void {
+  checkAnchorId = undefined;
   if (checked) {
     for (const item of checkableItems.value) checkedItemIds.add(item.id);
   } else {
@@ -2284,8 +2315,15 @@ function handleBrowserKeydown(event: KeyboardEvent): void {
   }
 }
 
-watch([collection, selectedDirectory, archiveIndex, selectedArchiveDirectory], () => checkedItemIds.clear());
+watch([collection, selectedDirectory, archiveIndex, selectedArchiveDirectory], () => {
+  checkedItemIds.clear();
+  checkAnchorId = undefined;
+});
 watch(viewMode, (value) => localStorage.setItem("websee-view-mode", value));
+watch(showCheckboxes, (value) => {
+  if (!value) checkAnchorId = undefined;
+  localStorage.setItem("websee-show-checkboxes", String(value));
+});
 watch(sortKey, (value) => localStorage.setItem("websee-sort-key", value));
 watch(sortAscending, (value) =>
   localStorage.setItem("websee-sort-ascending", String(value)),
@@ -2411,7 +2449,8 @@ onBeforeUnmount(() => {
         >
           <MediaPlayer
             :item="selectedBrowserItem"
-            :queue="playbackQueue"
+            :queue="playbackNavigationItems"
+            :continuous="playbackQueue.length > 1"
             :load-file="loadItemFile"
             :expanded="playbackItem?.id === selectedBrowserItem.id"
             :defer-preview="
@@ -2608,6 +2647,7 @@ onBeforeUnmount(() => {
       :refresh-image="refreshViewerImage"
       :initial-slideshow="initialSlideshow"
       :slideshow-preference="viewerSlideshowPreference"
+      :suspended="Boolean(imageConversion)"
       :delete-saved-translation="deleteSavedTranslation"
       :load-saved-translation="loadSavedTranslation"
       :prepare-translation-persistence="prepareTranslationPersistence"
@@ -2618,6 +2658,7 @@ onBeforeUnmount(() => {
       :ocr-engine="ocrEngine"
       :translation-enabled="translationEnabled"
       @close="closeViewer"
+      @convert="showImageConversion({ items: [$event], excludedCount: 0 })"
       @select="selectViewerItem"
       @dimensions="updateDimensions"
     />

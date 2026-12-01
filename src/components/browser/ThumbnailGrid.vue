@@ -18,8 +18,8 @@ interface Props {
 const props = defineProps<Props>()
 
 const emit = defineEmits<{
-  (event: 'check', id: string, checked: boolean): void
-  (event: 'select', id: string): void
+  (event: 'check', id: string, checked: boolean, extendRange: boolean): void
+  (event: 'select', id: string, extendRange?: boolean): void
   (event: 'open', id: string): void
   (event: 'dimensions', item: MediaItem, width: number, height: number): void
 }>()
@@ -189,7 +189,7 @@ defineExpose({ moveSelectionByKey, viewportItems })
           }"
           :title="entry.item.path"
           @focus="selectedId !== entry.item.id && emit('select', entry.item.id)"
-          @click="emit('select', entry.item.id)"
+          @click="emit('select', entry.item.id, $event.shiftKey)"
           @dblclick="emit('open', entry.item.id)"
         >
           <span
@@ -255,10 +255,11 @@ defineExpose({ moveSelectionByKey, viewportItems })
           v-if="showCheckboxes && entry.item.kind !== 'archive-parent' && entry.item.kind !== 'folder-parent'"
           class="thumbnail-grid__check"
           :label="`${entry.item.name} 체크`"
+          range-selectable
           :checked="checkedIds.has(entry.item.id)"
           :disabled="!isCheckableItem(entry.item)"
           :title="!isCheckableItem(entry.item) ? '일괄 작업을 지원하지 않는 파일 형식입니다.' : undefined"
-          @check="emit('check', entry.item.id, $event)"
+          @check="(checked, extendRange) => emit('check', entry.item.id, checked, extendRange)"
         />
       </div>
     </div>

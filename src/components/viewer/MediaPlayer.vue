@@ -9,6 +9,7 @@ import { formatBytes, getMediaMimeType } from '@/utils/media'
 interface Props {
   item: PlayableItem
   queue?: readonly PlayableItem[]
+  continuous: boolean
   expanded: boolean
   deferPreview: boolean
   loadFile: (item: PlayableItem) => Promise<File>
@@ -29,7 +30,8 @@ const maximized = ref(false)
 const repeatEnabled = ref(false)
 const queueIndex = computed(() => props.expanded ? props.queue.findIndex(item => item.id === props.item.id) : -1)
 const hasQueue = computed(() => queueIndex.value >= 0 && props.queue.length > 1)
-const repeatLabel = computed(() => hasQueue.value ? '목록 반복 재생' : '한 파일 반복 재생')
+const repeatLabel = computed(() => props.continuous ? '목록 반복 재생' : '한 파일 반복 재생')
+const repeatQueue = computed(() => props.continuous && repeatEnabled.value)
 const canLoad = computed(() => !props.deferPreview || requested.value)
 const frameProps = computed(() => props.expanded
   ? {
@@ -114,7 +116,7 @@ function moveInQueue(offset: -1 | 1): void {
   if (!hasQueue.value) return
   const index = queueIndex.value + offset
   const length = props.queue.length
-  const next = props.queue[repeatEnabled.value ? (index + length) % length : index]
+  const next = props.queue[repeatQueue.value ? (index + length) % length : index]
   if (next) emit('play-item', next)
 }
 
@@ -160,34 +162,32 @@ onBeforeUnmount(stopPlayer)
       :aria-label="item.name"
       controls
       :autoplay="expanded"
-      :loop="expanded && repeatEnabled && !hasQueue"
+      :loop="expanded && repeatEnabled && !continuous"
       :preload="expanded || item.kind === 'video' ? 'auto' : 'metadata'"
       playsinline
       tabindex="0"
       @loadedmetadata="handleMetadata"
       @durationchange="handleDurationChange"
-      @ended="currentMedia($event) && moveInQueue(1)"
+      @ended="continuous && currentMedia($event) && moveInQueue(1)"
       @error="handleError"
     />
     <p v-else class="media-player__message" role="status">파일을 여는 중입니다…</p>
     <template #actions>
       <span>{{ item.format }} · {{ formatBytes(item.size) }}</span>
-      <div class="media-player__queue" role="group" :aria-label="hasQueue ? '연속 재생' : '재생 옵션'">
+      <div class="media-player__queue" role="group" :aria-label="continuous ? '연속 재생' : '재생 옵션'">
         <button type="button" class="action-button" :aria-label="repeatLabel" :aria-pressed="repeatEnabled"
           :title="`${repeatLabel} ${repeatEnabled ? '끄기' : '켜기'}`" @click="repeatEnabled = !repeatEnabled">
           <SvgIcon name="autorenew" :size="18" />
         </button>
-        <template v-if="hasQueue">
-          <button type="button" class="action-button" aria-label="이전" title="이전 파일"
-            :disabled="!repeatEnabled && queueIndex === 0" @click="moveInQueue(-1)">
-            <SvgIcon name="arrow-left" :size="20" />
-          </button>
-          <span role="status">{{ queueIndex + 1 }} / {{ queue.length }}</span>
-          <button type="button" class="action-button" aria-label="다음" title="다음 파일"
-            :disabled="!repeatEnabled && queueIndex === queue.length - 1" @click="moveInQueue(1)">
-            <SvgIcon name="arrow-right" :size="20" />
-          </button>
-        </template>
+        <button type="button" class="action-button" aria-label="이전 파일" title="이전 파일"
+          :disabled="!hasQueue || (queueIndex === 0 && !repeatQueue)" @click="moveInQueue(-1)">
+          <SvgIcon name="arrow-left" :size="20" />
+        </button>
+        <span v-if="hasQueue" role="status">{{ queueIndex + 1 }} / {{ queue.length }}</span>
+        <button type="button" class="action-button" aria-label="다음 파일" title="다음 파일"
+          :disabled="!hasQueue || (queueIndex === queue.length - 1 && !repeatQueue)" @click="moveInQueue(1)">
+          <SvgIcon name="arrow-right" :size="20" />
+        </button>
       </div>
     </template>
   </component>
