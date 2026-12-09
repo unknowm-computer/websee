@@ -1,5 +1,5 @@
 import { requestAppleTranslation } from './appleTranslator'
-import type { ImageBounds, ImageTranslationProgress, RecognizedTextRegion, TextRegionCandidate } from '@/types/imageTranslation'
+import type { ImageAnalysisResultResponse, ImageBounds, ImageTranslationProgress, RecognizedTextRegion, TextRegionCandidate } from '@/types/imageTranslation'
 
 // Base64와 JSON을 포함해 도우미의 24 MiB 요청 제한 안에 들어가도록 합니다.
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -10,7 +10,14 @@ function assertActive(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('글자 인식이 취소되었습니다.', 'AbortError')
 }
 
-export async function checkAppleOcr(signal?: AbortSignal): Promise<void> {
+export async function checkAppleOcr(signal?: AbortSignal, requireLayout = false): Promise<void> {
+  if (requireLayout) {
+    const capability = await requestAppleTranslation({ operation: 'ping', capability: 'ocr-layout' }, signal)
+    if (capability !== 'ocr-layout') {
+      throw new Error('이미지 전체의 글자 위치를 읽으려면 macOS 도우미를 업데이트해주세요. 옵션 → OCR에서 설치 명령을 확인할 수 있습니다.')
+    }
+    return
+  }
   const result = await requestAppleTranslation({ operation: 'ping' }, signal)
   if (result !== 'websee-translation-v3') {
     throw new Error('설치된 macOS 도우미는 OCR을 지원하지 않습니다. 설치 안내의 명령을 다시 실행해 도우미를 업데이트해주세요.')
@@ -91,4 +98,45 @@ export async function recognizeAppleRegions(
     const sourceText = texts[index]
     return sourceText ? [{ id, kind, bounds, detectionScore, sourceText }] : []
   })
+}
+
+interface VisionLine extends ImageBounds {
+  text: string
+  confidence: number
+  rotation: number
+}
+
+function isVisionLine(value: unknown): value is VisionLine {
+  if (!value || typeof value !== 'object') return false
+  const line = value as Partial<VisionLine>
+  const normalized = (n: unknown): n is number => typeof n === 'number' && n >= 0 && n <= 1
+  return typeof line.text === 'string' && normalized(line.confidence)
+    && typeof line.x === 'number' && typeof line.y === 'number'
+    && typeof line.width === 'number' && line.width > 0 && typeof line.height === 'number' && line.height > 0
+    && normalized(line.x + line.width / 2) && normalized(line.y + line.height / 2)
+    && typeof line.rotation === 'number' && Math.abs(line.rotation) <= 180
+}
+
+export async function recognizeAppleImage(
+  file: File,
+  signal: AbortSignal,
+): Promise<Pick<ImageAnalysisResultResponse, 'imageWidth' | 'imageHeight' | 'regions'>> {
+  const { image, width, height } = await encodeImage(file, signal)
+  const lines = await requestAppleTranslation({ operation: 'ocr-layout', image }, signal)
+  assertActive(signal)
+  if (!Array.isArray(lines) || !lines.every(isVisionLine)) {
+    throw new Error('macOS Vision의 글자 위치를 읽지 못했습니다.')
+  }
+  return {
+    imageWidth: width,
+    imageHeight: height,
+    regions: lines.map((line, index) => ({
+      id: `vision-${index}`,
+      kind: 'free-text',
+      sourceText: line.text,
+      rotation: line.rotation,
+      detectionScore: line.confidence,
+      bounds: { x: line.x * width, y: line.y * height, width: line.width * width, height: line.height * height },
+    })),
+  }
 }

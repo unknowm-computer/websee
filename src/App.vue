@@ -133,6 +133,7 @@ const viewerSlideshowPreference = reactive<ViewerSlideshowPreference>(
   readViewerSlideshowPreference(localStorage),
 );
 const translationEnabled = ref(readTranslationEnabledPreference(localStorage));
+const useBubbleRegions = ref(readBooleanPreference("websee-translation-use-bubble-regions", true));
 const macosPlatform = isMacOS();
 const translationEngine = ref(
   readTranslationEnginePreference(localStorage, macosPlatform),
@@ -251,6 +252,7 @@ const {
   () => translationEngine.value,
   () => appleTranslationModel.value,
   () => ocrEngine.value,
+  () => useBubbleRegions.value,
 );
 const {
   endResize,
@@ -2352,6 +2354,9 @@ watch(appleTranslationModel, (value) =>
   writeAppleTranslationModelPreference(localStorage, value),
 );
 watch(ocrEngine, (value) => writeOcrEnginePreference(localStorage, value));
+watch(useBubbleRegions, (value) =>
+  localStorage.setItem("websee-translation-use-bubble-regions", String(value)),
+);
 
 onMounted(() => window.addEventListener("keydown", handleBrowserKeydown));
 onBeforeUnmount(() => {
@@ -2656,6 +2661,7 @@ onBeforeUnmount(() => {
       :apple-translation-model="appleTranslationModel"
       :translation-engine="translationEngine"
       :ocr-engine="ocrEngine"
+      :use-bubble-regions="useBubbleRegions"
       :translation-enabled="translationEnabled"
       @close="closeViewer"
       @convert="showImageConversion({ items: [$event], excludedCount: 0 })"
@@ -2732,6 +2738,7 @@ onBeforeUnmount(() => {
       :macos-platform="macosPlatform"
       :apple-translation-model="appleTranslationModel"
       :ocr-engine="ocrEngine"
+      :use-bubble-regions="useBubbleRegions"
       @close="optionsOpen = false"
       @update-toolbar-labels="showToolbarLabels = $event"
       @update-show-all-files="setShowAllFiles"
@@ -2743,6 +2750,7 @@ onBeforeUnmount(() => {
       @update-translation-engine="translationEngine = $event"
       @update-apple-translation-model="appleTranslationModel = $event"
       @update-ocr-engine="ocrEngine = $event"
+      @update-use-bubble-regions="useBubbleRegions = $event"
     />
     <BatchTranslationDialog
       v-if="batchTranslationDialogOpen"

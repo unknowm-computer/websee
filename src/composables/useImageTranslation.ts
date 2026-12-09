@@ -7,6 +7,7 @@ import {
   type SupportedSourceLanguage,
 } from '@/services/imageTranslation/chromeTranslator'
 import { createTranslationEngine } from '@/services/imageTranslation/translationEngine'
+import { startImageAnalysis } from '@/services/imageTranslation/startImageAnalysis'
 import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
 import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
 import type {
@@ -42,6 +43,7 @@ interface UseImageTranslationOptions {
   getEngine?: () => TranslationEngineId
   getAppleModel?: () => AppleTranslationModel
   getOcrEngine?: () => OcrEngineId
+  getUseBubbleRegions?: () => boolean
   deleteSavedResult?: (item: MediaItem) => Promise<boolean>
   initialOverlayVisible?: boolean
   loadSavedResult?: (item: MediaItem) => Promise<ImageTranslationResult | undefined>
@@ -70,6 +72,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
   let requestSequence = 0
   let restoreSequence = 0
   let startSequence = 0
+  let lastBubbleRegionsOverride: boolean | undefined
   let activeRequestId: number | undefined
   let activeRequestItem: MediaItem | undefined
   let activeRequestPersistsResult = false
@@ -134,7 +137,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       new URL('../services/imageTranslation/imageTranslation.worker.ts', import.meta.url),
       { type: 'module' },
     )
-    worker.addEventListener('message', handleWorkerMessage)
+    worker.addEventListener('message', (event: MessageEvent<ImageTranslationWorkerResponse>) => handleAnalysisMessage(event.data))
     worker.addEventListener('error', (event) => {
       if (activeRequestId === undefined) return
       fail(event.message || '이미지 번역 Worker를 시작하지 못했습니다.')
@@ -345,8 +348,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
   }
 
-  function handleWorkerMessage(event: MessageEvent<ImageTranslationWorkerResponse>): void {
-    const message = event.data
+  function handleAnalysisMessage(message: ImageTranslationWorkerResponse): void {
     if (message.requestId !== activeRequestId) return
 
     if (message.type === 'progress') {
@@ -439,7 +441,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
   }
 
-  function startAnalysis(item: MediaItem, persistResult: boolean): void {
+  function startAnalysis(item: MediaItem, persistResult: boolean, useBubbleRegions: boolean): void {
     cancel()
     dismissNotice()
     currentItemId = item.id
@@ -467,14 +469,17 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       requestId,
       file: item.file,
       ocrEngine,
+      useBubbleRegions,
     }
-    getWorker().postMessage(message)
+    startImageAnalysis(message, getWorker, handleAnalysisMessage, translationController.signal)
   }
 
-  async function start(item: MediaItem): Promise<void> {
+  async function start(item: MediaItem, bubbleRegionsOverride?: boolean): Promise<void> {
     cancel()
     dismissNotice()
     currentItemId = item.id
+    lastBubbleRegionsOverride = bubbleRegionsOverride
+    const useBubbleRegions = bubbleRegionsOverride ?? options.getUseBubbleRegions?.() ?? true
 
     const sequence = ++startSequence
     statusVisible.value = true
@@ -493,7 +498,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
     if (sequence !== startSequence || currentItemId !== item.id) return
 
-    if (result.value?.itemId !== item.id && options.loadSavedResult) {
+    if (bubbleRegionsOverride === undefined && result.value?.itemId !== item.id && options.loadSavedResult) {
       try {
         const savedResult = await options.loadSavedResult(item)
         if (sequence !== startSequence || currentItemId !== item.id) return
@@ -506,11 +511,11 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       }
     }
 
-    engine = createTranslationEngine(options.getEngine?.() ?? 'chrome', options.getAppleModel?.())
+    engine = createTranslationEngine(options.getEngine?.() ?? 'chrome', options.getAppleModel?.(), useBubbleRegions)
     ocrEngine = options.getOcrEngine?.() ?? 'baberu'
     try {
       await engine.assertReady()
-      if (ocrEngine === 'apple-vision') await checkAppleOcr()
+      if (ocrEngine === 'apple-vision') await checkAppleOcr(undefined, !useBubbleRegions)
     } catch (error) {
       if (sequence !== startSequence || currentItemId !== item.id) return
       statusVisible.value = true
@@ -522,7 +527,13 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
     if (sequence !== startSequence || currentItemId !== item.id) return
 
-    startAnalysis(item, persistResult)
+    startAnalysis(item, persistResult, useBubbleRegions)
+  }
+
+  async function retry(item: MediaItem): Promise<void> {
+    if (item.id === currentItemId && progress.value.phase === 'error') {
+      await start(item, lastBubbleRegionsOverride)
+    }
   }
 
   function toggleOverlay(): void {
@@ -585,6 +596,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     processing,
     progress,
     result,
+    retry,
     selectItem,
     start,
     statusVisible,

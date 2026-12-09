@@ -32,15 +32,9 @@ private enum VisionOcrError: LocalizedError {
     }
 }
 
-func recognizeVisionText(
-    _ input: VisionOcrInput,
-    onProgress: (Int, Int) throws -> Void
-) throws -> [String] {
-    guard input.crops.count <= 40, input.crops.allSatisfy(\.isValid) else {
-        throw VisionOcrError.invalidRegions
-    }
-    guard input.image.utf8.count <= 16 * 1024 * 1024,
-          let data = Data(base64Encoded: input.image),
+private func decodeVisionImage(_ encodedImage: String) throws -> CGImage {
+    guard encodedImage.utf8.count <= 16 * 1024 * 1024,
+          let data = Data(base64Encoded: encodedImage),
           let source = CGImageSourceCreateWithData(data as CFData, nil),
           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
           let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -51,6 +45,10 @@ func recognizeVisionText(
         throw VisionOcrError.invalidImage
     }
 
+    return image
+}
+
+private func makeVisionRequest() throws -> VNRecognizeTextRequest {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.automaticallyDetectsLanguage = true
@@ -59,6 +57,20 @@ func recognizeVisionText(
     let supported = try request.supportedRecognitionLanguages()
     request.recognitionLanguages = ["en-US", "ja-JP", "zh-Hans", "zh-Hant", "ko-KR"].filter(supported.contains)
 
+    return request
+}
+
+func recognizeVisionText(
+    _ input: VisionOcrInput,
+    onProgress: (Int, Int) throws -> Void
+) throws -> [String] {
+    guard input.crops.count <= 40, input.crops.allSatisfy(\.isValid) else {
+        throw VisionOcrError.invalidRegions
+    }
+    let image = try decodeVisionImage(input.image)
+    let width = image.width
+    let height = image.height
+    let request = try makeVisionRequest()
     let imageBounds = CGRect(x: 0, y: 0, width: width, height: height)
     var texts: [String] = []
     for (index, bounds) in input.crops.enumerated() {
@@ -81,4 +93,33 @@ func recognizeVisionText(
     }
     try onProgress(input.crops.count, input.crops.count)
     return texts
+}
+
+struct VisionOcrLine: Sendable {
+    let text: String
+    let confidence: Float
+    let bounds: CGRect
+    let rotation: Double
+}
+
+func recognizeVisionLines(_ encodedImage: String) throws -> [VisionOcrLine] {
+    let image = try decodeVisionImage(encodedImage)
+    let request = try makeVisionRequest()
+    try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+    let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+    let imageWidth = Double(image.width), imageHeight = Double(image.height)
+    return (request.results ?? []).compactMap { observation in
+        guard let candidate = observation.topCandidates(1).first else { return nil }
+        let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let box = observation.boundingBox.intersection(unit)
+        guard !box.isEmpty, !text.isEmpty else { return nil }
+        // 기울어진 줄은 수평 boundingBox가 이웃 줄까지 덮으므로 실제 변 길이를 픽셀로 구합니다.
+        let top = observation.topLeft, right = observation.topRight, bottom = observation.bottomLeft
+        let dx = (right.x - top.x) * imageWidth, dy = (top.y - right.y) * imageHeight
+        let width = hypot(dx, dy) / imageWidth
+        let height = hypot((bottom.x - top.x) * imageWidth, (bottom.y - top.y) * imageHeight) / imageHeight
+        guard width > 0, height > 0 else { return nil }
+        let bounds = CGRect(x: box.midX - width / 2, y: 1 - box.midY - height / 2, width: width, height: height)
+        return VisionOcrLine(text: text, confidence: candidate.confidence, bounds: bounds, rotation: atan2(dy, dx) * 180 / .pi)
+    }
 }

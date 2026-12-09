@@ -80,6 +80,7 @@ function readRegion(value: unknown): ImageTranslationRegion | undefined {
     sourceText: value.sourceText,
     translatedText: value.translatedText,
     detectionScore: value.detectionScore,
+    ...(isFiniteNumber(value.rotation) && Math.abs(value.rotation) <= 180 ? { rotation: value.rotation } : {}),
   }
 }
 

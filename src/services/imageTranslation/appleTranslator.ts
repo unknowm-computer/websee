@@ -72,7 +72,7 @@ export function requestAppleTranslation(
     }
     const resetTimer = (): void => {
       clearTimeout(timer)
-      timer = setTimeout(() => finish(new Error('macOS 도우미의 응답 시간이 초과되었습니다.')), request.operation === 'translate' || request.operation === 'ocr' ? 120_000 : 15_000)
+      timer = setTimeout(() => finish(new Error('macOS 도우미의 응답 시간이 초과되었습니다.')), ['translate', 'ocr', 'ocr-layout'].includes(String(request.operation)) ? 120_000 : 15_000)
     }
     const abort = (): void => finish(new DOMException('번역 작업이 취소되었습니다.', 'AbortError'))
     const disconnect = (): void => {
@@ -137,6 +137,24 @@ export async function getAppleTranslationAvailability(
   return value
 }
 
+// Match the native host's limits even when a full page yields hundreds of Vision observations.
+function* appleTranslationBatches(regions: readonly RecognizedTextRegion[]): Generator<string[]> {
+  const encoder = new TextEncoder()
+  let texts: string[] = []
+  let bytes = 0
+  for (const { sourceText } of regions) {
+    const size = encoder.encode(sourceText).byteLength
+    if (texts.length && (texts.length >= 512 || bytes + size > 100_000)) {
+      yield texts
+      texts = []
+      bytes = 0
+    }
+    texts.push(sourceText)
+    bytes += size
+  }
+  if (texts.length) yield texts
+}
+
 export async function translateAppleRegions(
   regions: readonly RecognizedTextRegion[],
   sourceLanguage: SupportedSourceLanguage,
@@ -147,14 +165,22 @@ export async function translateAppleRegions(
   if (!regions.length || sourceLanguage === 'ko') {
     return regions.map((region) => ({ ...region, translatedText: region.sourceText }))
   }
-  const translations = await requestAppleTranslation({
-    operation: 'translate', sourceLanguage, model, texts: regions.map((region) => region.sourceText),
-  }, signal, (completed, total) => onProgress({
-    phase: 'translating', message: `Apple 번역으로 한국어로 번역하는 중입니다. (${completed}/${total})`, completed, total,
-  }))
-  if (!Array.isArray(translations) || translations.length !== regions.length
-    || !translations.every((text): text is string => typeof text === 'string')) {
-    throw new Error('Apple 번역 결과가 원문 영역과 일치하지 않습니다.')
+  const result: ImageTranslationRegion[] = []
+  const total = regions.length
+  for (const texts of appleTranslationBatches(regions)) {
+    const offset = result.length
+    const translations = await requestAppleTranslation({ operation: 'translate', sourceLanguage, model, texts }, signal, count => {
+      const completed = offset + count
+      onProgress({ phase: 'translating', message: `Apple 번역으로 한국어로 번역하는 중입니다. (${completed}/${total})`, completed, total })
+    })
+    if (!Array.isArray(translations) || translations.length !== texts.length
+      || !translations.every((text): text is string => typeof text === 'string')) {
+      throw new Error('Apple 번역 결과가 원문 영역과 일치하지 않습니다.')
+    }
+    for (const text of translations) {
+      const region = regions[result.length]
+      result.push({ ...region, translatedText: text.trim() || region.sourceText })
+    }
   }
-  return regions.map((region, index) => ({ ...region, translatedText: translations[index].trim() || region.sourceText }))
+  return result
 }

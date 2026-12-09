@@ -13,6 +13,8 @@ private enum AppleModel: String, Decodable {
 
 private struct Request: Decodable {
     let operation: String
+    let capability: String?
+    let image: String?
     let sourceLanguage: String?
     let text: String?
     let texts: [String]?
@@ -100,7 +102,20 @@ private func handle(_ request: Request) async throws {
     }
     switch request.operation {
     case "ping":
-        try send(["type": "result", "value": "websee-translation-v3"])
+        // 기존 확장은 기본 ping 응답으로 v3 문자열을 기대합니다.
+        let value = request.capability == "ocr-layout" ? "ocr-layout" : "websee-translation-v3"
+        try send(["type": "result", "value": value])
+    case "ocr-layout":
+        guard let image = request.image else { throw HostError.invalidRequest }
+        let lines = try await Task.detached(priority: .userInitiated) {
+            try recognizeVisionLines(image)
+        }.value
+        let regions: [[String: Any]] = lines.map { line in
+            ["text": line.text, "confidence": line.confidence,
+             "x": line.bounds.minX, "y": line.bounds.minY,
+             "width": line.bounds.width, "height": line.bounds.height, "rotation": line.rotation]
+        }
+        try send(["type": "result", "value": regions])
     case "ocr":
         guard let input = request.ocr else { throw HostError.invalidRequest }
         // Vision의 동기 추론은 메인 실행 흐름을 막지 않도록 별도 작업에서 수행합니다.

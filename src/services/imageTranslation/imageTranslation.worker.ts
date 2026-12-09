@@ -169,9 +169,10 @@ async function analyzeImage(request: AnalyzeImageRequest | RecognizeSelectionReq
     const layoutDetector = await getDetector(requestId, activeController.signal)
     postProgress(requestId, {
       phase: 'detecting',
-      message: '말풍선과 텍스트 영역을 찾는 중입니다.',
+      message: '텍스트 영역을 찾는 중입니다.',
     })
-    const candidates = await layoutDetector.detect(bitmap)
+    const useBubbleRegions = request.type === 'recognize-selection' || request.useBubbleRegions
+    const candidates = await layoutDetector.detect(bitmap, useBubbleRegions)
     assertActive(requestId)
     if (request.type === 'analyze-image' && request.ocrEngine === 'apple-vision') {
       workerScope.postMessage({

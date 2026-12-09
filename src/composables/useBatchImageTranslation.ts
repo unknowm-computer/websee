@@ -54,6 +54,7 @@ export function useBatchImageTranslation(
   getEngine: () => TranslationEngineId = () => 'chrome',
   getAppleModel: () => AppleTranslationModel = () => 'low-latency',
   getOcrEngine: () => OcrEngineId = () => 'baberu',
+  getUseBubbleRegions: () => boolean = () => true,
 ) {
   const state = reactive<BatchTranslationState>(createInitialState())
   const active = computed(() => ACTIVE_PHASES.has(state.phase))
@@ -172,7 +173,7 @@ export function useBatchImageTranslation(
     pauseRequested = false
     stopRequested = false
     controller = new AbortController()
-    runner = new ImageTranslationRunner(getEngine(), getAppleModel(), getOcrEngine())
+    runner = new ImageTranslationRunner(getEngine(), getAppleModel(), getOcrEngine(), getUseBubbleRegions())
     attentionSound.prepare()
     state.phase = 'requesting-permission'
     state.message = '번역 결과를 저장할 폴더 권한을 확인하는 중입니다.'

@@ -27,6 +27,45 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('uses the current bubble preference for each new single-image analysis', async () => {
+  let useBubbleRegions = true
+  const translation = useImageTranslation({ getUseBubbleRegions: () => useBubbleRegions })
+  const postMessage = vi.spyOn(Worker.prototype, 'postMessage')
+  translation.selectItem(first)
+
+  for (const enabled of [true, false]) {
+    useBubbleRegions = enabled
+    await translation.start(first)
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'analyze-image', useBubbleRegions: enabled,
+    }))
+    await vi.waitFor(() => expect(translation.progress.value.phase).toBe('complete'))
+    postMessage.mockClear()
+  }
+})
+
+it.each([true, false])('uses the opposite of the %s bubble preference only for the requested translation', async (defaultMode) => {
+  const saved = { itemId: first.id, imageWidth: 50, imageHeight: 50, regions: [] }
+  const loadSavedResult = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue(saved)
+  const translation = useImageTranslation({ getUseBubbleRegions: () => defaultMode, loadSavedResult })
+  const postMessage = vi.spyOn(Worker.prototype, 'postMessage')
+  translation.selectItem(first)
+
+  vi.stubGlobal('Translator', undefined)
+  await translation.start(first, !defaultMode)
+  expect(translation.progress.value.phase).toBe('error')
+  vi.stubGlobal('Translator', {})
+  await translation.retry(first)
+  await vi.waitFor(() => expect(translation.progress.value.phase).toBe('complete'))
+  expect(loadSavedResult).toHaveBeenCalledTimes(1)
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'analyze-image', useBubbleRegions: !defaultMode }))
+
+  postMessage.mockClear()
+  await translation.start(first)
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'analyze-image', useBubbleRegions: defaultMode }))
+  await vi.waitFor(() => expect(translation.progress.value.phase).toBe('complete'))
+})
+
 it('offers deletion after a successful save on the matching image, including after navigating back', async () => {
   let finishSave!: () => void
   const write = new Promise<void>(resolve => { finishSave = resolve })

@@ -4,6 +4,7 @@ import {
   type SupportedSourceLanguage,
 } from '@/services/imageTranslation/chromeTranslator'
 import { createTranslationEngine, type TranslationEngine } from '@/services/imageTranslation/translationEngine'
+import { startImageAnalysis } from './startImageAnalysis'
 import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
 import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
 import type {
@@ -40,13 +41,14 @@ export class ImageTranslationRunner {
     engine: TranslationEngineId = 'chrome',
     appleModel: AppleTranslationModel = 'low-latency',
     readonly ocrEngine: OcrEngineId = 'baberu',
+    readonly useBubbleRegions: boolean = true,
   ) {
-    this.engine = createTranslationEngine(engine, appleModel)
+    this.engine = createTranslationEngine(engine, appleModel, useBubbleRegions)
   }
 
   async assertReady(signal?: AbortSignal): Promise<void> {
     await this.engine.assertReady(signal)
-    if (this.ocrEngine === 'apple-vision') await checkAppleOcr(signal)
+    if (this.ocrEngine === 'apple-vision') await checkAppleOcr(signal, !this.useBubbleRegions)
   }
 
   private pendingAnalysis: PendingAnalysis | undefined
@@ -59,16 +61,13 @@ export class ImageTranslationRunner {
       new URL('./imageTranslation.worker.ts', import.meta.url),
       { type: 'module' },
     )
-    this.worker.addEventListener('message', this.handleWorkerMessage)
+    this.worker.addEventListener('message', (event: MessageEvent<ImageTranslationWorkerResponse>) => this.handleAnalysisMessage(event.data))
     this.worker.addEventListener('error', this.handleWorkerError)
     return this.worker
   }
 
-  private readonly handleWorkerMessage = (
-    event: MessageEvent<ImageTranslationWorkerResponse>,
-  ): void => {
+  private readonly handleAnalysisMessage = (message: ImageTranslationWorkerResponse): void => {
     const pending = this.pendingAnalysis
-    const message = event.data
     if (!pending || message.requestId !== pending.requestId) return
 
     if (message.type === 'progress') {
@@ -105,7 +104,9 @@ export class ImageTranslationRunner {
 
     const requestId = ++this.requestSequence
     return new Promise<AnalysisResult>((resolve, reject) => {
+      const controller = new AbortController()
       const handleAbort = (): void => {
+        controller.abort()
         if (this.pendingAnalysis?.requestId !== requestId) return
         const message: ImageTranslationWorkerRequest = { type: 'cancel', requestId }
         this.worker?.postMessage(message)
@@ -119,15 +120,19 @@ export class ImageTranslationRunner {
         resolve,
         reject,
         onProgress,
-        abort: () => signal.removeEventListener('abort', handleAbort),
+        abort: () => {
+          signal.removeEventListener('abort', handleAbort)
+          controller.abort()
+        },
       }
       const message: ImageTranslationWorkerRequest = {
         type: 'analyze-image',
         requestId,
         file,
         ocrEngine: this.ocrEngine,
+        useBubbleRegions: this.useBubbleRegions,
       }
-      this.getWorker().postMessage(message)
+      startImageAnalysis(message, () => this.getWorker(), this.handleAnalysisMessage, controller.signal)
     })
   }
 

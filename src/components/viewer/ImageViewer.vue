@@ -51,6 +51,7 @@ interface Props {
   translationEngine: TranslationEngineId;
   appleTranslationModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  useBubbleRegions: boolean;
   currentId: string;
   deleteSavedTranslation?: (item: MediaItem) => Promise<boolean>;
   getUrl: (item: MediaItem) => string;
@@ -134,6 +135,7 @@ const {
   processing: translationProcessing,
   progress: translationProgress,
   result: translationResult,
+  retry: retryTranslation,
   selectItem: selectTranslationItem,
   statusVisible: translationStatusVisible,
   start: startTranslation,
@@ -142,6 +144,7 @@ const {
   getEngine: () => props.translationEngine,
   getAppleModel: () => props.appleTranslationModel,
   getOcrEngine: () => props.ocrEngine,
+  getUseBubbleRegions: () => props.useBubbleRegions,
   deleteSavedResult: props.deleteSavedTranslation,
   initialOverlayVisible: readViewerTranslationOverlayPreference(localStorage),
   loadSavedResult: props.loadSavedTranslation,
@@ -260,10 +263,10 @@ function closeRegionOcr(): void {
   root.value?.focus({ preventScroll: true });
 }
 
-function translateCurrentImage(): void {
+function translateCurrentImage(bubbleRegionsOverride?: boolean): void {
   if (!currentItem.value) return;
   clearRegionOcr();
-  void startTranslation(currentItem.value);
+  void startTranslation(currentItem.value, bubbleRegionsOverride);
 }
 
 async function deleteCurrentTranslation(): Promise<void> {
@@ -887,6 +890,7 @@ onBeforeUnmount(() => {
         :title="translationDisabled ? '폴더 일괄 번역이 진행 중입니다.' : 'OCR 메뉴 (텍스트 추출 및 번역)'"
         :has-result="hasTranslationResult"
         :has-saved-result="hasSavedTranslation"
+        :use-bubble-regions="useBubbleRegions"
         :extract-disabled="!naturalWidth || !naturalHeight || imageRefreshing"
         @translate="translateCurrentImage"
         @extract="beginRegionSelection"
@@ -1026,7 +1030,7 @@ onBeforeUnmount(() => {
         :progress="translationProgress"
         :processing="translationProcessing"
         @cancel="cancelTranslation"
-        @retry="currentItem && startTranslation(currentItem)"
+        @retry="currentItem && retryTranslation(currentItem)"
         @continue="continueTranslation"
         @close="dismissTranslationStatus"
       />

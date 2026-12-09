@@ -23,6 +23,8 @@ export interface RecognizedTextRegion {
   id: string
   kind: TranslationRegionKind
   bounds: ImageBounds
+  /** Vision 글줄의 중심을 기준으로 한 시계 방향 각도(도). */
+  rotation?: number
   sourceText: string
   detectionScore: number
 }
@@ -58,6 +60,7 @@ export interface AnalyzeImageRequest {
   requestId: number
   file: File
   ocrEngine: OcrEngineId
+  useBubbleRegions: boolean
 }
 
 export interface RecognizeSelectionRequest {

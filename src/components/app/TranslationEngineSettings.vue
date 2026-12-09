@@ -8,6 +8,7 @@ interface Props {
   engine: TranslationEngineId;
   appleModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  useBubbleRegions: boolean;
 }
 
 const props = defineProps<Props>();
@@ -15,6 +16,7 @@ const { extensionId, state, message, checkConnection } = useAppleTranslationConn
   () => props.engine,
   () => props.appleModel,
   () => props.ocrEngine,
+  () => props.useBubbleRegions,
 );
 const installCommand = extensionId ? `sh native/macos/install.sh ${extensionId}` : undefined;
 const copyMessage = ref("");
@@ -76,7 +78,9 @@ watch(
         두 모델 모두 기기에서 번역을 처리합니다.
       </p>
       <p v-if="ocrEngine === 'apple-vision'" class="translation-engine-settings__description">
-        macOS Vision이 기기에서 글자를 인식합니다. 이미지 번역 시 말풍선과 글자 위치는 영역 감지 모델이 찾습니다.
+        {{ useBubbleRegions
+          ? '영역 감지 모델이 말풍선과 글자 위치를 찾으면 macOS Vision이 글자를 읽습니다.'
+          : 'macOS Vision이 이미지 전체를 한 번 읽고, 글자가 있는 위치에 번역문을 표시합니다.' }}
       </p>
       <div class="translation-engine-settings__connection">
         <strong

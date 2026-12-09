@@ -3,7 +3,7 @@ import {
   getOnnxRuntime,
 } from '@/services/imageTranslation/onnxRuntime'
 import { createDetectorTargetSize } from '@/services/imageTranslation/detectorGeometry'
-import type { ImageBounds, TextRegionCandidate, TranslationRegionKind } from '@/types/imageTranslation'
+import type { ImageBounds, TextRegionCandidate } from '@/types/imageTranslation'
 
 export type { TextRegionCandidate } from '@/types/imageTranslation'
 
@@ -129,6 +129,38 @@ function sortReadingOrder(left: TextRegionCandidate, right: TextRegionCandidate)
   return right.bounds.x - left.bounds.x
 }
 
+export function createTextRegionCandidates(
+  rawDetections: readonly RawDetection[],
+  imageWidth: number,
+  imageHeight: number,
+  useBubbleRegions: boolean,
+): TextRegionCandidate[] {
+  const detections = removeDuplicates(rawDetections)
+  const bubbles = detections.filter((detection) => detection.label === 0)
+  const textDetections = detections
+    .filter((detection) => detection.label === 1 || detection.label === 2)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, MAX_TEXT_REGIONS)
+
+  const usedBubbles = new Set<RawDetection>()
+  const candidates: TextRegionCandidate[] = []
+  for (const text of textDetections) {
+    const bubble = useBubbleRegions && text.label === 1 ? findContainingBubble(text.bounds, bubbles) : undefined
+    if (bubble && usedBubbles.has(bubble)) continue
+    if (bubble) usedBubbles.add(bubble)
+
+    const bounds = bubble?.bounds ?? text.bounds
+    candidates.push({
+      id: `region-${candidates.length}`,
+      kind: bubble ? 'bubble' : 'free-text',
+      bounds,
+      cropBounds: expandBounds(bounds, bubble ? 0.04 : 0.12, imageWidth, imageHeight),
+      detectionScore: text.score,
+    })
+  }
+  return removeOverlappingFreeTextCandidates(candidates).sort(sortReadingOrder)
+}
+
 function createDetectorInput(bitmap: ImageBitmap): Float32Array {
   const canvas = new OffscreenCanvas(INPUT_SIZE, INPUT_SIZE)
   const context = canvas.getContext('2d', { willReadFrequently: true })
@@ -163,7 +195,7 @@ export class ComicLayoutDetector {
     return new ComicLayoutDetector(session)
   }
 
-  async detect(bitmap: ImageBitmap): Promise<TextRegionCandidate[]> {
+  async detect(bitmap: ImageBitmap, useBubbleRegions: boolean): Promise<TextRegionCandidate[]> {
     const ort = getOnnxRuntime()
     const imageTensor = new ort.Tensor(
       'float32',
@@ -207,36 +239,7 @@ export class ComicLayoutDetector {
           rawDetections.push({ label, score, bounds })
         }
 
-        const detections = removeDuplicates(rawDetections)
-        const bubbles = detections.filter((detection) => detection.label === 0)
-        const textDetections = detections
-          .filter((detection) => detection.label === 1 || detection.label === 2)
-          .sort((left, right) => right.score - left.score)
-          .slice(0, MAX_TEXT_REGIONS)
-
-        const usedBubbles = new Set<RawDetection>()
-        const candidates: TextRegionCandidate[] = []
-        for (const text of textDetections) {
-          const bubble = text.label === 1 ? findContainingBubble(text.bounds, bubbles) : undefined
-          if (bubble && usedBubbles.has(bubble)) continue
-          if (bubble) usedBubbles.add(bubble)
-
-          const kind: TranslationRegionKind = bubble ? 'bubble' : 'free-text'
-          candidates.push({
-            id: `region-${candidates.length}`,
-            kind,
-            bounds: bubble?.bounds
-              ?? text.bounds,
-            cropBounds: expandBounds(
-              bubble?.bounds ?? text.bounds,
-              bubble ? 0.04 : 0.12,
-              bitmap.width,
-              bitmap.height,
-            ),
-            detectionScore: text.score,
-          })
-        }
-        return removeOverlappingFreeTextCandidates(candidates).sort(sortReadingOrder)
+        return createTextRegionCandidates(rawDetections, bitmap.width, bitmap.height, useBubbleRegions)
       } finally {
         for (const tensor of Object.values(output)) tensor.dispose()
       }

@@ -1,5 +1,6 @@
 import * as chromeTranslator from './chromeTranslator'
 import * as appleTranslator from './appleTranslator'
+import { groupJapaneseVerticalText } from './japaneseVerticalText'
 import type { AppleTranslationModel, TranslationEngineId } from '@/types/translationEngine'
 import type { ImageTranslationRegion } from '@/types/imageTranslation'
 
@@ -26,6 +27,7 @@ function joinOcrLines(text: string): string {
 export function createTranslationEngine(
   id: TranslationEngineId,
   appleModel: AppleTranslationModel = 'low-latency',
+  useBubbleRegions = true,
 ): TranslationEngine {
   const apple = id === 'apple'
   return {
@@ -54,12 +56,13 @@ export function createTranslationEngine(
       ? (sourceLanguage, signal) => appleTranslator.getAppleTranslationAvailability(sourceLanguage, signal, appleModel)
       : chromeTranslator.getTranslationAvailability,
     async translate(regions, sourceLanguage, onProgress, signal): Promise<ImageTranslationRegion[]> {
-      const input = regions.map((region) => ({ ...region, sourceText: joinOcrLines(region.sourceText) }))
+      const layout = !useBubbleRegions && sourceLanguage === 'ja' ? groupJapaneseVerticalText(regions) : regions
+      const input = layout.map((region) => ({ ...region, sourceText: joinOcrLines(region.sourceText) }))
       const translated = apple
         ? await appleTranslator.translateAppleRegions(input, sourceLanguage, onProgress, signal, appleModel)
         : await chromeTranslator.translateRecognizedRegions(input, sourceLanguage, onProgress, signal)
       // 원문 툴팁과 저장 데이터에는 실제 OCR 결과를 보존합니다.
-      return translated.map((region, index) => ({ ...region, sourceText: regions[index].sourceText }))
+      return translated.map((region, index) => ({ ...region, sourceText: layout[index].sourceText }))
     },
   }
 }

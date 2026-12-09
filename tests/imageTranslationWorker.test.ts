@@ -45,7 +45,7 @@ describe('image analysis OCR selection', () => {
     await import('@/services/imageTranslation/imageTranslation.worker')
     const data: ImageTranslationWorkerRequest = ocrEngine === 'selection'
       ? { type: 'recognize-selection', requestId: 1, bitmap: bitmap as ImageBitmap }
-      : { type: 'analyze-image', requestId: 1, file: new File([], 'test.png'), ocrEngine }
+      : { type: 'analyze-image', requestId: 1, file: new File([], 'test.png'), ocrEngine, useBubbleRegions: ocrEngine === 'apple-vision' }
     scope.onmessage?.({ data })
     await vi.waitFor(() => expect(postMessage.mock.calls.some(([message]) => message.type === 'result' || message.type === 'detection-result')).toBe(true))
     return { postMessage, bitmap }
@@ -53,6 +53,7 @@ describe('image analysis OCR selection', () => {
 
   it('returns layout candidates without downloading or starting Baberu for native OCR', async () => {
     const { postMessage, bitmap } = await start('apple-vision')
+    expect(mocks.detect).toHaveBeenCalledWith(bitmap, true)
     expect(postMessage).toHaveBeenCalledWith({ type: 'detection-result', requestId: 1, imageWidth: 100, imageHeight: 200, candidates: [candidate] })
     expect(mocks.createOcr).not.toHaveBeenCalled()
     expect(mocks.load).toHaveBeenCalledOnce()
@@ -62,7 +63,8 @@ describe('image analysis OCR selection', () => {
   it('continues to recognize text in the worker when Baberu is selected', async () => {
     const recognize = vi.fn(async () => 'Browser text')
     mocks.createOcr.mockResolvedValue({ recognize, release: vi.fn() })
-    const { postMessage } = await start('baberu')
+    const { postMessage, bitmap } = await start('baberu')
+    expect(mocks.detect).toHaveBeenCalledWith(bitmap, false)
     expect(mocks.createOcr).toHaveBeenCalledOnce()
     expect(recognize).toHaveBeenCalledWith(expect.any(Object), candidate.cropBounds, true)
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'result', regions: [{
@@ -74,6 +76,7 @@ describe('image analysis OCR selection', () => {
     const recognize = vi.fn(async () => 'Unboxed text')
     mocks.createOcr.mockResolvedValue({ recognize, release: vi.fn() })
     const { postMessage, bitmap } = await start('selection', [])
+    expect(mocks.detect).toHaveBeenCalledWith(bitmap, true)
     expect(createImageBitmap).not.toHaveBeenCalled()
     expect(recognize).toHaveBeenCalledWith(bitmap, { x: 0, y: 0, width: bitmap.width, height: bitmap.height }, true)
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({

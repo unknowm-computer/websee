@@ -13,6 +13,7 @@ export function useAppleTranslationConnection(
   getEngine: () => TranslationEngineId,
   getAppleModel: () => AppleTranslationModel,
   getOcrEngine: () => OcrEngineId,
+  getUseBubbleRegions: () => boolean,
 ) {
   const extensionId = getAppleTranslationExtensionId()
   const state = ref<ConnectionState>('idle')
@@ -34,7 +35,7 @@ export function useAppleTranslationConnection(
     message.value = ''
     try {
       if (getEngine() === 'apple') await checkAppleTranslation(request.signal, getAppleModel())
-      if (getOcrEngine() === 'apple-vision') await checkAppleOcr(request.signal)
+      if (getOcrEngine() === 'apple-vision') await checkAppleOcr(request.signal, !getUseBubbleRegions())
       if (request.signal.aborted) return
       state.value = 'connected'
       message.value = getEngine() === 'apple'
@@ -55,7 +56,7 @@ export function useAppleTranslationConnection(
     if (!document.hidden && state.value === 'error') void checkConnection()
   }
 
-  watch([getEngine, getAppleModel, getOcrEngine], () => {
+  watch([getEngine, getAppleModel, getOcrEngine, getUseBubbleRegions], () => {
     reset()
     if (getEngine() === 'apple' || getOcrEngine() === 'apple-vision') void checkConnection()
   }, { immediate: true })

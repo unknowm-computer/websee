@@ -119,6 +119,20 @@ describe('Apple translation bridge', () => {
     ])
   })
 
+  it('keeps dense Vision pages in order across the native byte and line limits', async () => {
+    const texts = ['あ'.repeat(20_000), 'い'.repeat(20_000), ...Array.from({ length: 512 }, (_, i) => String(i))]
+    const batches: number[] = []
+    mockNativeHost(request => {
+      const batch = request.texts as string[]
+      batches.push(batch.length)
+      return { type: 'result', value: batch.map(text => text.slice(-3)) }
+    })
+    const regions = texts.map((sourceText, index) => ({ ...region, sourceText, id: String(index) }))
+    const result = await translateAppleRegions(regions, 'ja', vi.fn(), new AbortController().signal)
+    expect(batches).toEqual([1, 512, 1])
+    expect(result.map(item => item.translatedText)).toEqual(texts.map(text => text.slice(-3)))
+  })
+
   it('joins OCR lines before Apple translation while preserving the original OCR text', async () => {
     const original = { ...region, sourceText: ' WE CALL IT\r\n\nA SURFACE. ' }
     const { port } = mockNativeHost(() => ({ type: 'result', value: ['우리는 그것을 표면이라고 부릅니다.'] }))

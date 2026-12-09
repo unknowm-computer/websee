@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
+import { checkAppleOcr, recognizeAppleImage, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
 import { extractRegionText } from '@/services/imageTranslation/extractRegionText'
 import { ImageTranslationRunner } from '@/services/imageTranslation/imageTranslationRunner'
 import type { TextRegionCandidate } from '@/types/imageTranslation'
@@ -42,8 +42,8 @@ function mockNativeHost(respond: (request: Record<string, unknown>) => unknown) 
   return { requests, ports }
 }
 
-function mockImage() {
-  const bitmap = { width: 200, height: 100, close: vi.fn() }
+function mockImage(width = 200, height = 100) {
+  const bitmap = { width, height, close: vi.fn() }
   const draw = vi.fn()
   const closeCrop = vi.fn()
   const convert = vi.fn(async () => new Blob(['test-image'], { type: 'image/jpeg' }))
@@ -74,6 +74,63 @@ describe('macOS Vision OCR', () => {
     const { requests } = mockNativeHost(() => ({ type: 'result', value: 'websee-translation-v3' }))
     await checkAppleOcr()
     expect(requests).toEqual([{ operation: 'ping' }])
+  })
+
+  it('requests a helper update for full-image layout on a crop-only helper', async () => {
+    mockNativeHost(() => ({ type: 'result', value: 'websee-translation-v3' }))
+    await expect(checkAppleOcr(undefined, true)).rejects.toThrow('업데이트')
+  })
+
+  it('maps normalized Vision lines back to the original size after downscaling', async () => {
+    const { draw } = mockImage(32000, 2000)
+    const { requests } = mockNativeHost(() => ({ type: 'result', value: [
+      { text: 'Hello', confidence: 0.9, x: 0.25, y: 0.125, width: 0.5, height: 0.25, rotation: -8 },
+    ] }))
+    const result = await recognizeAppleImage(new File([], 'large.jpg'), new AbortController().signal)
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 16384, 1024)
+    expect(requests).toEqual([{ operation: 'ocr-layout', image: btoa('test-image') }])
+    expect(result).toMatchObject({ imageWidth: 32000, imageHeight: 2000, regions: [{
+      kind: 'free-text', sourceText: 'Hello', detectionScore: 0.9, rotation: -8,
+      bounds: { x: 8000, y: 250, width: 16000, height: 500 },
+    }] })
+  })
+
+  it('handles a blank full-image result and rejects invalid Vision coordinates', async () => {
+    mockImage()
+    const signal = new AbortController().signal
+    const file = new File([], 'empty.png')
+    mockNativeHost(() => ({ type: 'result', value: [] }))
+    expect((await recognizeAppleImage(file, signal)).regions).toEqual([])
+    mockNativeHost(() => ({ type: 'result', value: [{ text: 'Hello', confidence: 1, x: 0, y: 1, width: 1, height: 1, rotation: 0 }] }))
+    await expect(recognizeAppleImage(file, signal)).rejects.toThrow('글자 위치')
+  })
+
+  it('translates lines from one full-image Vision request without starting a detector worker', async () => {
+    mockImage()
+    const worker = vi.fn()
+    vi.stubGlobal('Worker', worker)
+    vi.stubGlobal('LanguageDetector', undefined)
+    const { requests } = mockNativeHost(request => ({
+      type: 'result', value: request.operation === 'ping' ? 'ocr-layout' : [
+        { text: 'Hello', confidence: 1, x: 0, y: 0.5, width: 0.75, height: 0.25, rotation: 0 },
+      ],
+    }))
+    vi.stubGlobal('Translator', {
+      availability: async () => 'available',
+      create: async () => ({ translate: async () => '안녕하세요', destroy: vi.fn() }),
+    })
+    const runner = new ImageTranslationRunner('chrome', 'low-latency', 'apple-vision', false)
+    try {
+      const result = await runner.translate(new File([], 'sign.png'), 'sign', {
+        signal: new AbortController().signal, onProgress: vi.fn(), waitForTranslationStart: vi.fn(),
+      })
+      expect(worker).not.toHaveBeenCalled()
+      expect(requests.map(request => request.operation)).toEqual(['ping', 'ocr-layout'])
+      expect(result.regions).toMatchObject([{ kind: 'free-text', translatedText: '안녕하세요',
+        bounds: { x: 0, y: 50, width: 150, height: 25 } }])
+    } finally {
+      runner.dispose()
+    }
   })
 
   it('preserves region geometry, maps crop coordinates and ignores empty recognition results', async () => {
@@ -149,12 +206,12 @@ describe('macOS Vision OCR', () => {
       terminate(): void { /* No real worker in this integration test. */ }
     })
     const { requests } = mockNativeHost((request) => ({ type: 'result', value: request.operation === 'ping' ? 'websee-translation-v3' : ['Hello'] }))
-    const runner = new ImageTranslationRunner('chrome', 'low-latency', 'apple-vision')
+    const runner = new ImageTranslationRunner('chrome', 'low-latency', 'apple-vision', true)
     try {
       const result = await runner.translate(new File([], 'test.png'), 'image-1', {
         signal: new AbortController().signal, onProgress: vi.fn(), waitForTranslationStart: vi.fn(),
       })
-      expect(messages[0]).toMatchObject({ type: 'analyze-image', ocrEngine: 'apple-vision' })
+      expect(messages[0]).toMatchObject({ type: 'analyze-image', ocrEngine: 'apple-vision', useBubbleRegions: true })
       expect(requests.map(({ operation }) => operation)).toEqual(['ping', 'ocr'])
       expect(translate).toHaveBeenCalledWith('Hello', expect.any(Object))
       expect(result.regions[0]).toMatchObject({ id: candidate.id, bounds: candidate.bounds, sourceText: 'Hello', translatedText: '안녕하세요' })

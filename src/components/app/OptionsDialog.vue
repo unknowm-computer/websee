@@ -35,6 +35,7 @@ interface Props {
   translationEngine: TranslationEngineId;
   appleTranslationModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  useBubbleRegions: boolean;
   translationBusy: boolean;
   macosPlatform: boolean;
 }
@@ -60,6 +61,7 @@ const emit = defineEmits<{
   (event: "update-translation-engine", engine: TranslationEngineId): void;
   (event: "update-apple-translation-model", model: AppleTranslationModel): void;
   (event: "update-ocr-engine", engine: OcrEngineId): void;
+  (event: "update-use-bubble-regions", enabled: boolean): void;
 }>();
 
 const fileListColumnOptions: ReadonlyArray<{
@@ -321,13 +323,22 @@ onMounted(() => {
           여러 이미지를 한 번에 번역하려면 메인 툴바의 일괄 번역을 사용하세요.
         </p>
         <div class="options-dialog__feature-settings translation-setting">
-          <label class="options-dialog__feature-toggle">
+          <label>
             <input
               type="checkbox"
               :checked="translationEnabled"
               @change="setTranslationEnabled"
             />
             <span>OCR 기능 사용</span>
+          </label>
+          <label v-if="translationEnabled" title="끄면 다음 번역부터 감지된 글자 영역에 번역문을 표시합니다.">
+            <input
+              type="checkbox"
+              :checked="useBubbleRegions"
+              :disabled="translationBusy"
+              @change="emit('update-use-bubble-regions', ($event.currentTarget as HTMLInputElement).checked)"
+            />
+            <span>말풍선 영역 사용</span>
           </label>
           <label
             v-if="translationEnabled && macosPlatform"
@@ -360,19 +371,20 @@ onMounted(() => {
           :engine="translationEngine"
           :apple-model="appleTranslationModel"
           :ocr-engine="ocrEngine"
+          :use-bubble-regions="useBubbleRegions"
         />
         <p
-          v-if="translationEnabled && macosPlatform && translationBusy"
+          v-if="translationEnabled && translationBusy"
           class="options-dialog__note"
         >
-          일괄 번역을 마친 후 OCR 엔진과 번역기를 변경할 수 있습니다.
+          일괄 번역을 마친 후 OCR 설정을 변경할 수 있습니다.
         </p>
         <h3>영역 감지·OCR 모델 데이터</h3>
         <p>
           글자 인식에 필요한 모델은 처음 사용할 때 내려받아 이 브라우저에 보관합니다.
           영역 감지 모델과 Baberu OCR 모델을 모두 받으면 약 {{ formatBytes(IMAGE_TRANSLATION_MODEL_TOTAL_BYTES) }}입니다.
           <template v-if="macosPlatform">
-            macOS Vision은 선택한 영역의 글자를 직접 인식하며, 이미지 번역에만 영역 감지 모델을 사용합니다.
+            macOS Vision은 선택한 영역의 글자를 직접 인식하며, 이미지 번역에서 말풍선 영역을 사용할 때만 영역 감지 모델을 받습니다.
           </template>
         </p>
         <div class="options-dialog__status">

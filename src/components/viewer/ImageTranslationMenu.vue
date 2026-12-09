@@ -8,11 +8,12 @@ interface Props {
   title: string;
   hasResult: boolean;
   hasSavedResult: boolean;
+  useBubbleRegions: boolean;
 }
 
 defineProps<Props>();
 const emit = defineEmits<{
-  (event: "translate"): void;
+  (event: "translate", bubbleRegionsOverride?: boolean): void;
   (event: "extract"): void;
   (event: "delete"): void;
 }>();
@@ -43,6 +44,17 @@ const emit = defineEmits<{
       >
         <SvgIcon name="crop" :size="18" />
         텍스트 추출
+      </button>
+      <hr role="separator" />
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        title="현재 이미지만 이 방식으로 번역합니다."
+        @click="close($event); emit('translate', !useBubbleRegions)"
+      >
+        <SvgIcon :name="useBubbleRegions ? 'subtitles-off' : 'subtitles'" :size="18" />
+        {{ useBubbleRegions ? "말풍선 영역 없이 번역" : "말풍선 영역으로 번역" }}
       </button>
       <template v-if="hasSavedResult">
         <hr role="separator" />
