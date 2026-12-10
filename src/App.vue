@@ -20,6 +20,7 @@ import HelpDialog from "@/components/app/HelpDialog.vue";
 import OptionsDialog from "@/components/app/OptionsDialog.vue";
 import StatusBar from "@/components/app/StatusBar.vue";
 import FileList from "@/components/browser/FileList.vue";
+import FileNameFilter from "@/components/browser/FileNameFilter.vue";
 import FolderTree from "@/components/browser/FolderTree.vue";
 import ImagePreviewPane from "@/components/browser/ImagePreviewPane.vue";
 import TextPreviewPane from "@/components/browser/TextPreviewPane.vue";
@@ -30,13 +31,13 @@ import ImageViewer from "@/components/viewer/ImageViewer.vue";
 import MediaPlayer from "@/components/viewer/MediaPlayer.vue";
 import TextViewer from "@/components/viewer/TextViewer.vue";
 import { useBatchImageTranslation } from "@/composables/useBatchImageTranslation";
+import { useFileFilter } from "@/composables/useFileFilter";
 import { useImageDimensions } from "@/composables/useImageDimensions";
-import { useVideoDimensions } from "@/composables/useVideoDimensions";
 import { useObjectUrls } from "@/composables/useObjectUrls";
 import { useResizableMediaPanes } from "@/composables/useResizableMediaPanes";
-import { createImageThumbnail } from "@/services/imageThumbnail";
+import { useVideoDimensions } from "@/composables/useVideoDimensions";
 import { isConvertibleImageName } from "@/services/imageConversion";
-import { openPdfInNewTab } from "@/services/openPdf";
+import { createImageThumbnail } from "@/services/imageThumbnail";
 import { createBatchTranslationRun } from "@/services/imageTranslation/batchTranslationSources";
 import {
   deleteTranslationSidecar,
@@ -60,6 +61,7 @@ import {
   loadUnsupportedFiles,
   readNewFolderChildren,
 } from "@/services/mediaSources";
+import { openPdfInNewTab } from "@/services/openPdf";
 import type { BatchTranslationOptions } from "@/types/batchTranslation";
 import type { ImageTranslationResult } from "@/types/imageTranslation";
 import type {
@@ -74,7 +76,6 @@ import type {
   PlayableItem,
 } from "@/types/media";
 import {
-  SUPPORTED_FILE_ACCEPT,
   compareDirectoryNodes,
   createMediaItem,
   formatBytes,
@@ -88,6 +89,7 @@ import {
   naturalCompare,
   setMediaDuration,
   sortMediaItems,
+  SUPPORTED_FILE_ACCEPT,
 } from "@/utils/media";
 import { isMacOS } from "@/utils/platform";
 import {
@@ -105,9 +107,15 @@ import {
 } from "@/utils/viewerPreferences";
 
 const FILE_LIST_COLUMNS_STORAGE_KEY = "websee-file-list-columns";
-const ArchiveExtractionDialog = defineAsyncComponent(() => import("@/components/app/ArchiveExtractionDialog.vue"));
-const ImageConversionDialog = defineAsyncComponent(() => import("@/components/app/ImageConversionDialog.vue"));
-const TextSearchDialog = defineAsyncComponent(() => import("@/components/app/TextSearchDialog.vue"));
+const ArchiveExtractionDialog = defineAsyncComponent(
+  () => import("@/components/app/ArchiveExtractionDialog.vue"),
+);
+const ImageConversionDialog = defineAsyncComponent(
+  () => import("@/components/app/ImageConversionDialog.vue"),
+);
+const TextSearchDialog = defineAsyncComponent(
+  () => import("@/components/app/TextSearchDialog.vue"),
+);
 const DEFAULT_FILE_LIST_COLUMNS = {
   size: true,
   format: true,
@@ -119,13 +127,19 @@ const collection = ref<MediaCollection>();
 const selectedDirectory = ref("");
 const selectedItemId = ref<string>();
 const viewMode = ref<MediaViewMode>(readViewMode());
-const showCheckboxes = ref(readBooleanPreference("websee-show-checkboxes", false));
+const fileNameFilterOpen = ref(false);
+const showSidebar = ref(readBooleanPreference("websee-show-sidebar", true));
+const showCheckboxes = ref(
+  readBooleanPreference("websee-show-checkboxes", false),
+);
 const showAllFiles = ref(readBooleanPreference("websee-show-all-files", false));
 const checkedItemIds = reactive(new Set<string>());
 let checkAnchorId: string | undefined;
 const sortKey = ref<MediaSortKey>(readSortKey());
 const sortAscending = ref(readBooleanPreference("websee-sort-ascending", true));
-const showToolbarLabels = ref(readBooleanPreference("websee-toolbar-labels", true));
+const showToolbarLabels = ref(
+  readBooleanPreference("websee-toolbar-labels", true),
+);
 const fileListColumns = reactive<MediaListColumnVisibility>(
   readFileListColumns(),
 );
@@ -133,7 +147,9 @@ const viewerSlideshowPreference = reactive<ViewerSlideshowPreference>(
   readViewerSlideshowPreference(localStorage),
 );
 const translationEnabled = ref(readTranslationEnabledPreference(localStorage));
-const useBubbleRegions = ref(readBooleanPreference("websee-translation-use-bubble-regions", true));
+const useBubbleRegions = ref(
+  readBooleanPreference("websee-translation-use-bubble-regions", true),
+);
 const macosPlatform = isMacOS();
 const translationEngine = ref(
   readTranslationEnginePreference(localStorage, macosPlatform),
@@ -166,10 +182,18 @@ const archiveIndexingTotal = ref(0);
 const initialSlideshow = ref(false);
 const helpOpen = ref(false);
 const fileInfo = shallowRef<{ items: MediaItem[]; path?: string }>();
-const imageConversion = shallowRef<{ items: MediaItem[]; excludedCount: number }>();
-const archiveExtraction = shallowRef<{ items: MediaItem[]; destination: FileSystemDirectoryHandle }>();
+const imageConversion = shallowRef<{
+  items: MediaItem[];
+  excludedCount: number;
+}>();
+const archiveExtraction = shallowRef<{
+  items: MediaItem[];
+  destination: FileSystemDirectoryHandle;
+}>();
 const pickingExtractionFolder = ref(false);
-const archiveExtractionActive = computed(() => pickingExtractionFolder.value || !!archiveExtraction.value);
+const archiveExtractionActive = computed(
+  () => pickingExtractionFolder.value || !!archiveExtraction.value,
+);
 const optionsOpen = ref(false);
 const batchTranslationDialogOpen = ref(false);
 const loading = ref(false);
@@ -183,10 +207,13 @@ const emptyWorkspace = ref<HTMLElement>();
 const thumbnailGrid = ref<InstanceType<typeof ThumbnailGrid>>();
 const fileList = ref<InstanceType<typeof FileList>>();
 const browserViewport = computed(() => {
-  const browser = viewMode.value === "grid" ? thumbnailGrid.value : fileList.value;
+  const browser =
+    viewMode.value === "grid" ? thumbnailGrid.value : fileList.value;
   return browser?.viewportItems ?? [];
 });
-const sevenZipViewport = computed(() => archiveIndex.value?.format === "7z" ? browserViewport.value : []);
+const sevenZipViewport = computed(() =>
+  archiveIndex.value?.format === "7z" ? browserViewport.value : [],
+);
 const currentDirectoryHandle = shallowRef<FileSystemDirectoryHandle>();
 let dragDepth = 0;
 let archiveExtractionRequest = 0;
@@ -235,7 +262,10 @@ const archiveThumbnailUrls = reactive(new Map<string, string>());
 const { getUrl, revokeAll, revokeItems } = useObjectUrls();
 const { ensureDimensions } = useImageDimensions(getUrl);
 useVideoDimensions(
-  () => viewMode.value === "list" && !fileListColumns.resolution ? [] : browserViewport.value,
+  () =>
+    viewMode.value === "list" && !fileListColumns.resolution
+      ? []
+      : browserViewport.value,
   loadItemFile,
   ARCHIVE_AUTO_PREVIEW_MAX_ENTRY_SIZE,
 );
@@ -273,12 +303,11 @@ const {
 const directoryItems = computed(() => {
   if (!collection.value) return [];
   return collection.value.items.filter(
-    (item) => item.directoryPath === selectedDirectory.value && (item.kind !== "unsupported" || showAllFiles.value),
+    (item) =>
+      item.directoryPath === selectedDirectory.value &&
+      (item.kind !== "unsupported" || showAllFiles.value),
   );
 });
-const visibleItems = computed(() =>
-  sortMediaItems(directoryItems.value, sortKey.value, sortAscending.value),
-);
 const selectedDirectoryNode = computed(() =>
   collection.value
     ? findDirectoryNode(collection.value.tree, selectedDirectory.value)
@@ -318,9 +347,13 @@ const selectedItem = computed(() =>
   collection.value?.items.find((item) => item.id === selectedItemId.value),
 );
 const archiveBrowsing = computed(() => archiveIndex.value !== undefined);
-const currentArchiveItem = computed(() => archiveOuterItemId.value
-  ? collection.value?.items.find((item) => item.id === archiveOuterItemId.value)
-  : undefined);
+const currentArchiveItem = computed(() =>
+  archiveOuterItemId.value
+    ? collection.value?.items.find(
+        (item) => item.id === archiveOuterItemId.value,
+      )
+    : undefined,
+);
 const archiveItems = computed(() =>
   sortMediaItems(
     archiveIndex.value?.items ?? [],
@@ -373,25 +406,47 @@ const archiveBrowserItems = computed(() => {
   );
   return archiveParentItem.value ? [archiveParentItem.value, ...items] : items;
 });
-const browserItems = computed(() =>
+const currentFolderItems = computed(() =>
   archiveBrowsing.value ? archiveBrowserItems.value : folderBrowserItems.value,
 );
+const {
+  query: fileNameQuery,
+  selectedTypes: selectedFileTypes,
+  active: filterActive,
+  filteredItems: browserItems,
+  reset: resetFileFilter,
+} = useFileFilter(currentFolderItems);
 const playbackNavigationItems = computed(() => {
   if (!playbackItem.value) return [];
-  return playbackQueue.value.length ? playbackQueue.value : browserItems.value.filter(isPlayableItem);
+  return playbackQueue.value.length
+    ? playbackQueue.value
+    : browserItems.value.filter(isPlayableItem);
 });
 const statusItems = computed(() =>
   archiveBrowsing.value ? archiveDirectoryItems.value : directoryItems.value,
 );
-const statusTotalCount = computed(() => statusItems.value.length +
-  (archiveBrowsing.value ? archiveChildFolderItems.value.length : childFolderItems.value.length));
+const statusTotalCount = computed(
+  () =>
+    statusItems.value.length +
+    (archiveBrowsing.value
+      ? archiveChildFolderItems.value.length
+      : childFolderItems.value.length),
+);
 const statusImageCount = computed(
   () =>
     statusItems.value.filter(
       (item) => item.kind === "image" || item.kind === "archive-entry",
     ).length,
 );
-const checkableItems = computed(() => browserItems.value.filter(isCheckableItem));
+const visibleCheckableItems = computed(() =>
+  browserItems.value.filter(isCheckableItem),
+);
+const visibleCheckedCount = computed(() => {
+  if (!filterActive.value || !checkedItemIds.size) return checkedItemIds.size;
+  return visibleCheckableItems.value.filter((item) =>
+    checkedItemIds.has(item.id),
+  ).length;
+});
 const archiveIndexingStatus = computed(() =>
   archiveBrowsing.value && archiveIndexing.value
     ? `미리보기 ${archiveIndexingCompleted.value}/${archiveIndexingTotal.value}`
@@ -410,25 +465,46 @@ const selectedTreeNodeId = computed(() => {
     ? `archive-directory:${outerItemId}:${selectedArchiveDirectory.value}`
     : `archive:${outerItemId}`;
 });
-const selectedBrowserItem = computed(() =>
-  browserItems.value.find((item) => item.id === browserSelectedId.value),
+const selectedBrowserItem = computed(
+  () =>
+    playbackItem.value ??
+    browserItems.value.find((item) => item.id === browserSelectedId.value),
 );
-const checkedItems = computed(() => checkedItemIds.size ? browserItems.value.filter(item => checkedItemIds.has(item.id)) : []);
-const checkedTextItems = computed(() => checkedItems.value.filter(item => item.kind === "text" || item.kind === "archive-text-entry"));
-const checkedMediaItems = computed(() => checkedItems.value.filter(isPlayableItem));
+const checkedItems = computed(() =>
+  checkedItemIds.size
+    ? currentFolderItems.value.filter((item) => checkedItemIds.has(item.id))
+    : [],
+);
+const checkedTextItems = computed(() =>
+  checkedItems.value.filter(
+    (item) => item.kind === "text" || item.kind === "archive-text-entry",
+  ),
+);
+const checkedMediaItems = computed(() =>
+  checkedItems.value.filter(isPlayableItem),
+);
 const selectedFiles = computed(() => {
   if (checkedItems.value.length) return checkedItems.value;
   const item = selectedBrowserItem.value;
-  return item && item.kind !== "folder" && item.kind !== "folder-parent" && item.kind !== "archive-parent" ? [item] : [];
+  return item &&
+    item.kind !== "folder" &&
+    item.kind !== "folder-parent" &&
+    item.kind !== "archive-parent"
+    ? [item]
+    : [];
 });
 const conversionSelection = computed(() => {
   const selected = selectedFiles.value;
-  const items = selected.filter((item) => isImageMediaItem(item) && isConvertibleImageName(item.name));
+  const items = selected.filter(
+    (item) => isImageMediaItem(item) && isConvertibleImageName(item.name),
+  );
   return { items, excludedCount: selected.length - items.length };
 });
-const archivesToExtract = computed(() => currentArchiveItem.value
-  ? [currentArchiveItem.value]
-  : selectedFiles.value.filter(isArchiveMediaItem));
+const archivesToExtract = computed(() =>
+  currentArchiveItem.value
+    ? [currentArchiveItem.value]
+    : selectedFiles.value.filter(isArchiveMediaItem),
+);
 function statusPathFor(item: MediaItem | undefined): string | undefined {
   const activeCollection = collection.value;
   if (!item || !activeCollection) return undefined;
@@ -454,7 +530,9 @@ function statusPathFor(item: MediaItem | undefined): string | undefined {
 
   return parts.join("/") || item.name;
 }
-const selectedStatusPath = computed(() => statusPathFor(selectedBrowserItem.value));
+const selectedStatusPath = computed(() =>
+  statusPathFor(selectedBrowserItem.value),
+);
 const selectedTextPreviewItem = computed(() => {
   const item = selectedBrowserItem.value;
   if (item?.kind === "text") return item;
@@ -469,12 +547,20 @@ const canOpenViewer = computed(() => browserItems.value.length > 0);
 const canRefreshCollection = computed(() =>
   Boolean(currentDirectoryHandle.value || collection.value?.kind === "folder"),
 );
-const batchDirectoryPath = computed(() => currentArchiveItem.value?.directoryPath ?? selectedDirectory.value);
-const batchDirectoryHandle = computed(() => directoryHandleCache.get(batchDirectoryPath.value));
+const batchDirectoryPath = computed(
+  () => currentArchiveItem.value?.directoryPath ?? selectedDirectory.value,
+);
+const batchDirectoryHandle = computed(() =>
+  directoryHandleCache.get(batchDirectoryPath.value),
+);
 const batchTargetItems = computed(() => {
   if (checkedItemIds.size) {
-    return checkedItems.value.filter((item) =>
-      item.kind === "image" || item.kind === "archive" || item.kind === "archive-entry");
+    return checkedItems.value.filter(
+      (item) =>
+        item.kind === "image" ||
+        item.kind === "archive" ||
+        item.kind === "archive-entry",
+    );
   }
   return (collection.value?.items ?? []).filter(
     (item) =>
@@ -482,10 +568,18 @@ const batchTargetItems = computed(() => {
       (item.kind === "image" || item.kind === "archive"),
   );
 });
-const batchArchiveCount = computed(() => batchTargetItems.value.filter(isArchiveMediaItem).length);
-const batchImageCount = computed(() => batchTargetItems.value.length - batchArchiveCount.value);
+const batchArchiveCount = computed(
+  () => batchTargetItems.value.filter(isArchiveMediaItem).length,
+);
+const batchImageCount = computed(
+  () => batchTargetItems.value.length - batchArchiveCount.value,
+);
 const batchFolderLabel = computed(
-  () => batchDirectoryHandle.value?.name ?? selectedDirectoryNode.value?.name ?? collection.value?.name ?? "현재 폴더",
+  () =>
+    batchDirectoryHandle.value?.name ??
+    selectedDirectoryNode.value?.name ??
+    collection.value?.name ??
+    "현재 폴더",
 );
 const canBatchTranslate = computed(
   () =>
@@ -755,14 +849,18 @@ async function ensureUnsupportedFiles(node: MediaDirectoryNode): Promise<void> {
   if (!showAllFiles.value || !activeCollection || !handles?.length) return;
   const pending = unsupportedFileLoads.get(node);
   if (pending) return pending;
-  const request = loadUnsupportedFiles(handles, node.path).then(items => {
-    if (collection.value !== activeCollection) return;
-    activeCollection.items = activeCollection.items.concat(items);
-    node.directCount += items.length;
-    node.unsupportedFileHandles = undefined;
-  }).catch(() => {
-    if (collection.value === activeCollection) showError("일부 파일의 정보를 읽지 못했습니다.");
-  }).finally(() => unsupportedFileLoads.delete(node));
+  const request = loadUnsupportedFiles(handles, node.path)
+    .then((items) => {
+      if (collection.value !== activeCollection) return;
+      activeCollection.items = activeCollection.items.concat(items);
+      node.directCount += items.length;
+      node.unsupportedFileHandles = undefined;
+    })
+    .catch(() => {
+      if (collection.value === activeCollection)
+        showError("일부 파일의 정보를 읽지 못했습니다.");
+    })
+    .finally(() => unsupportedFileLoads.delete(node));
   unsupportedFileLoads.set(node, request);
   return request;
 }
@@ -812,10 +910,15 @@ async function useCollection(
     directoryHandleCache.set(path, handle);
   }
   currentDirectoryHandle.value = options.directoryHandle;
+  if (!options.restore) resetFileFilter();
   collection.value = nextCollection;
   const restorePath = options.restore?.directoryPath ?? "";
   const restoredNode = await ensureDirectoryPathLoaded(restorePath);
-  if (!restoredNode && restorePath && navigationRequest === directoryNavigationRequest) {
+  if (
+    !restoredNode &&
+    restorePath &&
+    navigationRequest === directoryNavigationRequest
+  ) {
     await ensureDirectoryPathLoaded("");
   }
   if (navigationRequest !== directoryNavigationRequest) return;
@@ -823,15 +926,18 @@ async function useCollection(
   await nextTick();
   if (navigationRequest !== directoryNavigationRequest) return;
   const restore = options.restore;
-  if (restore?.checkedKindsByPath.size && restore.directoryPath === selectedDirectory.value) {
-    for (const item of checkableItems.value) {
-      if (restore.checkedKindsByPath.get(item.path) === item.kind) checkedItemIds.add(item.id);
+  if (
+    restore?.checkedKindsByPath.size &&
+    restore.directoryPath === selectedDirectory.value
+  ) {
+    for (const item of currentFolderItems.value) {
+      if (restore.checkedKindsByPath.get(item.path) === item.kind)
+        checkedItemIds.add(item.id);
     }
   }
   selectedItemId.value =
-    folderBrowserItems.value.find(
-      (item) => item.path === options.restore?.itemPath,
-    )?.id ?? folderBrowserItems.value[0]?.id;
+    browserItems.value.find((item) => item.path === options.restore?.itemPath)
+      ?.id ?? browserItems.value[0]?.id;
   if (selectedItem.value) void ensureDimensions(selectedItem.value);
 }
 
@@ -894,7 +1000,10 @@ async function handleFolderSelection(event: Event): Promise<void> {
   loading.value = true;
   try {
     const nextCollection = loadSelectedFiles([...input.files]);
-    const restore = nextCollection.name === collection.value?.name ? pendingFolderRefresh : undefined;
+    const restore =
+      nextCollection.name === collection.value?.name
+        ? pendingFolderRefresh
+        : undefined;
     pendingFolderRefresh = undefined;
     await useCollection(nextCollection, { restore });
     if (!nextCollection.items.length)
@@ -916,7 +1025,9 @@ function getCollectionRestoreState(): CollectionRestoreState {
     directoryPath: selectedDirectory.value,
     itemPath: outerArchiveItem?.path ?? selectedBrowserItem.value?.path,
     checkedKindsByPath: new Map(
-      archiveBrowsing.value ? [] : checkedItems.value.map(item => [item.path, item.kind] as const),
+      archiveBrowsing.value
+        ? []
+        : checkedItems.value.map((item) => [item.path, item.kind] as const),
     ),
   };
 }
@@ -960,7 +1071,10 @@ async function handleFileSelection(event: Event): Promise<void> {
   input.value = "";
   await useCollection(selected);
   const [item] = selected.items;
-  if (selected.items.length === 1 && (item.kind === "pdf" || isPlayableItem(item) || isArchiveMediaItem(item))) {
+  if (
+    selected.items.length === 1 &&
+    (item.kind === "pdf" || isPlayableItem(item) || isArchiveMediaItem(item))
+  ) {
     openViewer(item.id);
   }
 }
@@ -1008,7 +1122,14 @@ async function getDroppedFileSystemHandles(
 async function handleDrop(event: DragEvent): Promise<void> {
   dragDepth = 0;
   dragActive.value = false;
-  if (archiveExtractionActive.value || imageConversion.value || textSearchItems.value || fileInfo.value || playbackItem.value) return;
+  if (
+    archiveExtractionActive.value ||
+    imageConversion.value ||
+    textSearchItems.value ||
+    fileInfo.value ||
+    playbackItem.value
+  )
+    return;
   const dataTransfer = event.dataTransfer;
   if (!dataTransfer) return;
   const files = [...dataTransfer.files];
@@ -1061,7 +1182,14 @@ async function handleDrop(event: DragEvent): Promise<void> {
 }
 
 function handleDragEnter(event: DragEvent): void {
-  if (archiveExtractionActive.value || imageConversion.value || textSearchItems.value || fileInfo.value || playbackItem.value) return;
+  if (
+    archiveExtractionActive.value ||
+    imageConversion.value ||
+    textSearchItems.value ||
+    fileInfo.value ||
+    playbackItem.value
+  )
+    return;
   if (!event.dataTransfer?.types.includes("Files")) return;
   dragDepth += 1;
   dragActive.value = true;
@@ -1199,7 +1327,7 @@ function selectBrowserItem(id: string, extendRange?: boolean): void {
 }
 
 function openFolderImage(item: MediaItem, slideshow: boolean): void {
-  const images = visibleItems.value.filter(isImageMediaItem);
+  const images = browserItems.value.filter(isImageMediaItem);
   if (!images.some((image) => image.id === item.id)) return;
 
   viewerSource.value = "folder";
@@ -1267,7 +1395,10 @@ async function refreshViewerImage(item: MediaItem): Promise<boolean> {
   }
 }
 
-function openTextViewer(item: MediaItem, location?: { line: number; query: string }): void {
+function openTextViewer(
+  item: MediaItem,
+  location?: { line: number; query: string },
+): void {
   if (item.kind !== "text") return;
   closeViewer();
   textSearchLocation.value = location;
@@ -1294,7 +1425,9 @@ function handleTextFileSaved(itemId: string, file: File): void {
   items[itemIndex] = updatedItem;
   if (textViewerItem.value?.id === itemId) textViewerItem.value = updatedItem;
   if (textSearchItems.value) {
-    textSearchItems.value = textSearchItems.value.map(item => item.id === itemId ? updatedItem : item);
+    textSearchItems.value = textSearchItems.value.map((item) =>
+      item.id === itemId ? updatedItem : item,
+    );
   }
 }
 
@@ -1464,8 +1597,10 @@ function getNextArchiveIndexingItem(
     // Follow archive order within the viewport to avoid rewinding a solid block.
     let first: MediaItem | undefined;
     for (const item of sevenZipViewport.value) {
-      if (!pendingIds.has(item.id) || item.archiveEntryIndex === undefined) continue;
-      if (item.archiveEntryIndex < (first?.archiveEntryIndex ?? Infinity)) first = item;
+      if (!pendingIds.has(item.id) || item.archiveEntryIndex === undefined)
+        continue;
+      if (item.archiveEntryIndex < (first?.archiveEntryIndex ?? Infinity))
+        first = item;
     }
     return first;
   }
@@ -1525,14 +1660,17 @@ async function processArchiveIndexing(
 
 function startArchiveIndexing(index: ArchiveIndex): void {
   pendingThumbnailIds = new Set(
-    index.items.filter((item) => item.kind === "archive-entry").map((item) => item.id),
+    index.items
+      .filter((item) => item.kind === "archive-entry")
+      .map((item) => item.id),
   );
   const imageCount = pendingThumbnailIds.size;
   const runId = ++archiveIndexingRun;
   archiveIndexingCompleted.value = 0;
   archiveIndexingTotal.value = imageCount;
   archiveIndexing.value = imageCount > 0;
-  if (archiveIndexing.value) void processArchiveIndexing(index, runId, pendingThumbnailIds);
+  if (archiveIndexing.value)
+    void processArchiveIndexing(index, runId, pendingThumbnailIds);
 }
 
 watch(
@@ -1597,7 +1735,7 @@ async function openArchiveEntry(item: MediaItem): Promise<void> {
     cacheArchiveEntry(index, item, file);
     archivePreviewItemId.value = item.id;
     viewerSource.value = "archive";
-    viewerItems.value = archiveDirectoryItems.value.filter(
+    viewerItems.value = browserItems.value.filter(
       (candidate) => candidate.kind === "archive-entry",
     );
     viewerCurrentId.value = item.id;
@@ -1616,7 +1754,10 @@ async function openArchiveEntry(item: MediaItem): Promise<void> {
   }
 }
 
-async function openArchiveTextEntry(item: MediaItem, location?: { line: number; query: string }): Promise<void> {
+async function openArchiveTextEntry(
+  item: MediaItem,
+  location?: { line: number; query: string },
+): Promise<void> {
   const index = archiveIndex.value;
   if (!index || item.kind !== "archive-text-entry") return;
 
@@ -1659,7 +1800,8 @@ async function loadItemFile(item: MediaItem): Promise<File> {
 }
 
 function openViewer(id?: string, slideshow = false): void {
-  const targetId = id ?? browserSelectedId.value ?? browserItems.value[0]?.id;
+  const targetId =
+    id ?? selectedBrowserItem.value?.id ?? browserItems.value[0]?.id;
   if (!targetId) return;
 
   const item = browserItems.value.find(
@@ -1725,7 +1867,9 @@ function openViewer(id?: string, slideshow = false): void {
 
   if (isPlayableItem(item)) {
     // Return focus to the list on close without reselecting the original track.
-    document.activeElement?.closest<HTMLElement>(".file-list, .thumbnail-grid")?.focus({ preventScroll: true });
+    document.activeElement
+      ?.closest<HTMLElement>(".file-list, .thumbnail-grid")
+      ?.focus({ preventScroll: true });
     playbackQueue.value = [];
     playItem(item);
     return;
@@ -1788,11 +1932,16 @@ function requestDimensions(item: MediaItem): void {
 }
 
 function showFileInfo(items: MediaItem[] = selectedFiles.value): void {
-  if (items.length) fileInfo.value = { items, path: items.length === 1 ? statusPathFor(items[0]) : undefined };
+  if (items.length)
+    fileInfo.value = {
+      items,
+      path: items.length === 1 ? statusPathFor(items[0]) : undefined,
+    };
 }
 
 function openSearchResult(item: MediaItem, line: number, query: string): void {
-  if (item.kind === "archive-text-entry") void openArchiveTextEntry(item, { line, query });
+  if (item.kind === "archive-text-entry")
+    void openArchiveTextEntry(item, { line, query });
   else openTextViewer(item, { line, query });
 }
 
@@ -1828,11 +1977,16 @@ async function extractSelectedArchives(): Promise<void> {
   }
   pickingExtractionFolder.value = true;
   try {
-    const destination = await window.showDirectoryPicker({ id: "websee-archive-output", mode: "readwrite" });
+    const destination = await window.showDirectoryPicker({
+      id: "websee-archive-output",
+      mode: "readwrite",
+    });
     archiveExtraction.value = { items, destination };
   } catch (error) {
     if (!(error instanceof DOMException && error.name === "AbortError")) {
-      showError("저장 폴더를 열지 못했습니다. 폴더에 쓸 수 있는지 확인해주세요.");
+      showError(
+        "저장 폴더를 열지 못했습니다. 폴더에 쓸 수 있는지 확인해주세요.",
+      );
     }
   } finally {
     pickingExtractionFolder.value = false;
@@ -1840,7 +1994,9 @@ async function extractSelectedArchives(): Promise<void> {
 }
 
 async function syncSavedImages(
-  activeCollection: MediaCollection, parent: MediaDirectoryNode, handles: readonly FileSystemFileHandle[],
+  activeCollection: MediaCollection,
+  parent: MediaDirectoryNode,
+  handles: readonly FileSystemFileHandle[],
 ): Promise<void> {
   const images: MediaItem[] = [];
   let readFailed = false;
@@ -1852,7 +2008,8 @@ async function syncSavedImages(
       const path = parent.path ? `${parent.path}/${file.name}` : file.name;
       images.push(createMediaItem(file, path, "", handle));
     } catch (error) {
-      if (!(error instanceof DOMException && error.name === "NotFoundError")) readFailed = true;
+      if (!(error instanceof DOMException && error.name === "NotFoundError"))
+        readFailed = true;
     }
   }
   if (collection.value !== activeCollection) return;
@@ -1873,12 +2030,17 @@ async function syncSavedImages(
       if (selectedItemId.value === previous.id) selectedItemId.value = image.id;
     }
   }
-  if (readFailed) showError("저장한 이미지 일부를 목록에 표시하지 못했습니다. 새로고침해 주세요.");
+  if (readFailed)
+    showError(
+      "저장한 이미지 일부를 목록에 표시하지 못했습니다. 새로고침해 주세요.",
+    );
 }
 
 async function syncDirectoryOutputs(
   destination: FileSystemHandle,
-  outputs: { folders: readonly string[] } | { files: readonly FileSystemFileHandle[] },
+  outputs:
+    | { folders: readonly string[] }
+    | { files: readonly FileSystemFileHandle[] },
 ): Promise<void> {
   const root = currentDirectoryHandle.value;
   const activeCollection = collection.value;
@@ -1892,7 +2054,9 @@ async function syncDirectoryOutputs(
     let parent = activeCollection.tree;
     let newNames = "folders" in outputs ? outputs.folders : [];
     for (const part of parts) {
-      const child = parent.children.find(node => node.kind === "folder" && node.name === part);
+      const child = parent.children.find(
+        (node) => node.kind === "folder" && node.name === part,
+      );
       if (!child) {
         // A destination created in the picker may itself be new to the tree.
         newNames = [part];
@@ -1903,7 +2067,8 @@ async function syncDirectoryOutputs(
 
     if (parent.loading) await directoryLoadRequests.get(parent.path);
     const handle = directoryHandleCache.get(parent.path);
-    if (!parent.loaded || !handle || collection.value !== activeCollection) return;
+    if (!parent.loaded || !handle || collection.value !== activeCollection)
+      return;
     if (!newNames.length && "files" in outputs) {
       await syncSavedImages(activeCollection, parent, outputs.files);
       return;
@@ -1911,7 +2076,7 @@ async function syncDirectoryOutputs(
     const folders = await readNewFolderChildren(parent, handle, newNames);
     if (!folders.length || collection.value !== activeCollection) return;
 
-    const existing = new Set(parent.children.map(node => node.id));
+    const existing = new Set(parent.children.map((node) => node.id));
     for (const { node, handle: childHandle } of folders) {
       if (existing.has(node.id)) continue;
       directoryHandleCache.set(node.path, childHandle);
@@ -1920,15 +2085,24 @@ async function syncDirectoryOutputs(
     parent.children.sort(compareDirectoryNodes);
     parent.expandable = true;
   } catch {
-    if (collection.value === activeCollection) showError("저장 결과를 폴더 목록에 반영하지 못했습니다. 새로고침해 주세요.");
+    if (collection.value === activeCollection)
+      showError(
+        "저장 결과를 폴더 목록에 반영하지 못했습니다. 새로고침해 주세요.",
+      );
   }
 }
 
-function handleExtractedFolders(destination: FileSystemDirectoryHandle, folders: readonly string[]): void {
+function handleExtractedFolders(
+  destination: FileSystemDirectoryHandle,
+  folders: readonly string[],
+): void {
   void syncDirectoryOutputs(destination, { folders });
 }
 
-function handleSavedImages(files: readonly FileSystemFileHandle[], directory?: FileSystemDirectoryHandle): void {
+function handleSavedImages(
+  files: readonly FileSystemFileHandle[],
+  directory?: FileSystemDirectoryHandle,
+): void {
   if (files.length) void syncDirectoryOutputs(directory ?? files[0], { files });
 }
 
@@ -2041,9 +2215,10 @@ function createCurrentBatchTranslationRun(options: BatchTranslationOptions) {
     directoryHandle,
     folderLabel: batchFolderLabel.value,
     items,
-    selectedArchiveEntries: archive && checkedItemIds.size
-      ? { archive, entryIds: checkedItemIds }
-      : undefined,
+    selectedArchiveEntries:
+      archive && checkedItemIds.size
+        ? { archive, entryIds: checkedItemIds }
+        : undefined,
     translationOptions: options,
   });
 }
@@ -2088,6 +2263,14 @@ function setViewMode(mode: MediaViewMode): void {
   viewMode.value = mode;
 }
 
+function toggleFileNameFilter(): void {
+  fileNameFilterOpen.value = !fileNameFilterOpen.value;
+  if (!fileNameFilterOpen.value) {
+    resetFileFilter();
+    mediaBrowser.value?.focus({ preventScroll: true });
+  }
+}
+
 async function setShowAllFiles(enabled: boolean): Promise<void> {
   showAllFiles.value = enabled;
   localStorage.setItem("websee-show-all-files", String(enabled));
@@ -2095,33 +2278,46 @@ async function setShowAllFiles(enabled: boolean): Promise<void> {
 
   const navigationRequest = directoryNavigationRequest;
   if (enabled) await ensureDirectoryPathLoaded(selectedDirectory.value);
-  if (navigationRequest !== directoryNavigationRequest || showAllFiles.value !== enabled || archiveBrowsing.value) return;
+  if (
+    navigationRequest !== directoryNavigationRequest ||
+    showAllFiles.value !== enabled ||
+    archiveBrowsing.value
+  )
+    return;
   if (!selectedBrowserItem.value) {
-    selectedItemId.value = folderBrowserItems.value[0]?.id;
+    selectedItemId.value = browserItems.value[0]?.id;
     if (selectedItem.value) void ensureDimensions(selectedItem.value);
   }
 }
 
 function checkItemRange(id: string): void {
-  const items = checkableItems.value;
-  const end = items.findIndex(item => item.id === id);
+  const items = visibleCheckableItems.value;
+  const end = items.findIndex((item) => item.id === id);
   if (end < 0) return;
-  let start = items.findIndex(item => item.id === checkAnchorId);
+  let start = items.findIndex((item) => item.id === checkAnchorId);
   if (start < 0) {
     checkAnchorId = id;
     start = end;
   }
-  for (let index = Math.min(start, end); index <= Math.max(start, end); index++) {
+  for (
+    let index = Math.min(start, end);
+    index <= Math.max(start, end);
+    index++
+  ) {
     checkedItemIds.add(items[index].id);
   }
 }
 
-function setItemChecked(id: string, checked: boolean, extendRange = false): void {
+function setItemChecked(
+  id: string,
+  checked: boolean,
+  extendRange = false,
+): void {
   if (extendRange) {
     checkItemRange(id);
     return;
   }
-  if (!checkableItems.value.some(item => item.id === id)) return;
+  if (!visibleCheckableItems.value.some((item) => item.id === id)) return;
   checkAnchorId = id;
   if (checked) checkedItemIds.add(id);
   else checkedItemIds.delete(id);
@@ -2129,10 +2325,9 @@ function setItemChecked(id: string, checked: boolean, extendRange = false): void
 
 function setAllItemsChecked(checked: boolean): void {
   checkAnchorId = undefined;
-  if (checked) {
-    for (const item of checkableItems.value) checkedItemIds.add(item.id);
-  } else {
-    checkedItemIds.clear();
+  for (const item of visibleCheckableItems.value) {
+    if (checked) checkedItemIds.add(item.id);
+    else checkedItemIds.delete(item.id);
   }
 }
 
@@ -2165,7 +2360,7 @@ function moveSelection(delta: number): void {
   );
   const nextIndex = Math.min(
     browserItems.value.length - 1,
-    Math.max(0, (currentIndex < 0 ? 0 : currentIndex) + delta),
+    Math.max(0, currentIndex + delta),
   );
   selectBrowserItem(browserItems.value[nextIndex].id);
 }
@@ -2177,7 +2372,12 @@ function returnPointerFocusToBrowser(event: MouseEvent): void {
 }
 
 function handleBrowserKeydown(event: KeyboardEvent): void {
-  if (archiveExtractionActive.value || fileInfo.value || imageConversion.value || (textSearchItems.value && !textViewerItem.value)) {
+  if (
+    archiveExtractionActive.value ||
+    fileInfo.value ||
+    imageConversion.value ||
+    (textSearchItems.value && !textViewerItem.value)
+  ) {
     if (event.key === "F1" || event.key === "F5") event.preventDefault();
     return;
   }
@@ -2243,10 +2443,13 @@ function handleBrowserKeydown(event: KeyboardEvent): void {
 
   if (event.key === " " && showCheckboxes.value) {
     if (event.defaultPrevented || event.isComposing) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const listHasFocus = target instanceof Element && target.matches(
-      "body, .media-browser, .file-list, .file-list__row, .thumbnail-grid, .thumbnail-grid__item",
-    );
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    const listHasFocus =
+      target instanceof Element &&
+      target.matches(
+        "body, .media-browser, .file-list, .file-list__row, .thumbnail-grid, .thumbnail-grid__item",
+      );
     if (!listHasFocus) return;
 
     event.preventDefault();
@@ -2263,7 +2466,10 @@ function handleBrowserKeydown(event: KeyboardEvent): void {
 
   if (
     event.code === "KeyI" &&
-    !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
     selectedFiles.value.length
   ) {
     event.preventDefault();
@@ -2317,11 +2523,19 @@ function handleBrowserKeydown(event: KeyboardEvent): void {
   }
 }
 
-watch([collection, selectedDirectory, archiveIndex, selectedArchiveDirectory], () => {
-  checkedItemIds.clear();
-  checkAnchorId = undefined;
-});
+watch(
+  [collection, selectedDirectory, archiveIndex, selectedArchiveDirectory],
+  () => {
+    checkedItemIds.clear();
+    checkAnchorId = undefined;
+  },
+);
+watch(
+  [selectedDirectory, archiveIndex, selectedArchiveDirectory],
+  resetFileFilter,
+);
 watch(viewMode, (value) => localStorage.setItem("websee-view-mode", value));
+watch(showSidebar, (value) => localStorage.setItem("websee-show-sidebar", String(value)));
 watch(showCheckboxes, (value) => {
   if (!value) checkAnchorId = undefined;
   localStorage.setItem("websee-show-checkboxes", String(value));
@@ -2380,11 +2594,16 @@ onBeforeUnmount(() => {
       :batch-active="batchTranslationActive"
       :can-batch-translate="canBatchTranslate"
       :can-convert-images="conversionSelection.items.length > 0"
-      :can-extract-archives="archivesToExtract.length > 0 && !archiveExtractionActive"
+      :can-extract-archives="
+        archivesToExtract.length > 0 && !archiveExtractionActive
+      "
       :can-show-file-info="selectedFiles.length > 0"
       :has-checked-text="checkedTextItems.length > 0"
       :has-checked-media="checkedMediaItems.length > 0"
       :can-refresh="canRefreshCollection"
+      :has-collection="Boolean(collection)"
+      :show-sidebar="showSidebar"
+      :filter-open="fileNameFilterOpen"
       :show-checkboxes="showCheckboxes"
       :show-labels="showToolbarLabels"
       :translation-enabled="translationEnabled"
@@ -2400,6 +2619,8 @@ onBeforeUnmount(() => {
       @set-view="setViewMode"
       @show-file-info="showFileInfo"
       @toggle-checkboxes="showCheckboxes = !showCheckboxes"
+      @toggle-filter="toggleFileNameFilter"
+      @toggle-sidebar="showSidebar = !showSidebar"
       @show-options="optionsOpen = true"
       @show-help="helpOpen = true"
     />
@@ -2410,10 +2631,10 @@ onBeforeUnmount(() => {
       class="media-browser"
       tabindex="-1"
       aria-label="파일 탐색 영역"
-      :class="{ 'is-resizing': resizing }"
+      :class="{ 'is-resizing': resizing, 'media-browser--with-sidebar': showSidebar }"
       :style="paneStyle"
     >
-      <div class="media-browser__sidebar">
+      <div v-show="showSidebar" id="file-browser-sidebar" class="media-browser__sidebar">
         <FolderTree
           class="media-browser__tree notranslate"
           translate="no"
@@ -2452,20 +2673,24 @@ onBeforeUnmount(() => {
           :file-name="selectedBrowserItem.name"
           :file-path="selectedBrowserItem.path"
         >
-          <MediaPlayer
-            :item="selectedBrowserItem"
-            :queue="playbackNavigationItems"
-            :continuous="playbackQueue.length > 1"
-            :load-file="loadItemFile"
-            :expanded="playbackItem?.id === selectedBrowserItem.id"
-            :defer-preview="
-              Boolean(selectedBrowserItem.archiveEntryPath) &&
-              selectedBrowserItem.size > ARCHIVE_AUTO_PREVIEW_MAX_ENTRY_SIZE
-            "
-            @metadata="recordPlaybackMetadata"
-            @play-item="playItem"
-            @close="closePlayback"
-          />
+          <Teleport to="body" :disabled="!playbackItem">
+            <MediaPlayer
+              class="notranslate"
+              translate="no"
+              :item="selectedBrowserItem"
+              :queue="playbackNavigationItems"
+              :continuous="playbackQueue.length > 1"
+              :load-file="loadItemFile"
+              :expanded="Boolean(playbackItem)"
+              :defer-preview="
+                Boolean(selectedBrowserItem.archiveEntryPath) &&
+                selectedBrowserItem.size > ARCHIVE_AUTO_PREVIEW_MAX_ENTRY_SIZE
+              "
+              @metadata="recordPlaybackMetadata"
+              @play-item="playItem"
+              @close="closePlayback"
+            />
+          </Teleport>
           <template #actions>
             <button
               type="button"
@@ -2497,6 +2722,7 @@ onBeforeUnmount(() => {
       </div>
 
       <button
+        v-show="showSidebar"
         type="button"
         class="media-browser__separator media-browser__separator--vertical"
         role="separator"
@@ -2515,12 +2741,21 @@ onBeforeUnmount(() => {
       />
 
       <div
-        v-if="browserItems.length"
         class="media-browser__content notranslate"
+        :class="{ 'media-browser__content--filter': fileNameFilterOpen }"
         translate="no"
       >
+        <FileNameFilter
+          v-if="fileNameFilterOpen"
+          v-model="fileNameQuery"
+          v-model:types="selectedFileTypes"
+          :match-count="filterActive ? browserItems.length : undefined"
+          :checked-count="checkedItemIds.size"
+          :hidden-checked-count="checkedItemIds.size - visibleCheckedCount"
+          @close="toggleFileNameFilter"
+        />
         <ThumbnailGrid
-          v-if="viewMode === 'grid'"
+          v-if="browserItems.length && viewMode === 'grid'"
           ref="thumbnailGrid"
           :items="browserItems"
           :show-checkboxes="showCheckboxes"
@@ -2534,10 +2769,11 @@ onBeforeUnmount(() => {
           @dimensions="updateDimensions"
         />
         <FileList
-          v-else
+          v-else-if="browserItems.length"
           ref="fileList"
           :items="browserItems"
-          :checkable-count="checkableItems.length"
+          :checkable-count="visibleCheckableItems.length"
+          :checked-count="visibleCheckedCount"
           :show-checkboxes="showCheckboxes"
           :checked-ids="checkedItemIds"
           :columns="fileListColumns"
@@ -2551,20 +2787,31 @@ onBeforeUnmount(() => {
           @open="openViewer"
           @request-dimensions="requestDimensions"
         />
-      </div>
-
-      <div
-        v-else
-        class="media-browser__empty-folder notranslate"
-        translate="no"
-      >
-        <SvgIcon name="folder" :size="42" />
-        <strong>{{ showAllFiles && !archiveBrowsing ? "이 폴더에는 표시할 파일이 없습니다." : "이 폴더에는 지원하는 파일이 없습니다." }}</strong>
-        <p>왼쪽 폴더 트리에서 파일이 있는 폴더를 선택하세요.</p>
+        <div v-else class="media-browser__empty-folder">
+          <template v-if="filterActive">
+            <SvgIcon name="search-off" :size="42" />
+            <strong>일치하는 항목이 없습니다.</strong>
+          </template>
+          <template v-else>
+            <SvgIcon name="folder" :size="42" />
+            <strong>{{
+              showAllFiles && !archiveBrowsing
+                ? "이 폴더에는 표시할 파일이 없습니다."
+                : "이 폴더에는 지원하는 파일이 없습니다."
+            }}</strong>
+            <p>왼쪽 폴더 트리에서 파일이 있는 폴더를 선택하세요.</p>
+          </template>
+        </div>
       </div>
     </section>
 
-    <section v-else ref="emptyWorkspace" class="empty-workspace" tabindex="-1" aria-label="열린 파일 없음" />
+    <section
+      v-else
+      ref="emptyWorkspace"
+      class="empty-workspace"
+      tabindex="-1"
+      aria-label="열린 파일 없음"
+    />
 
     <StatusBar
       class="notranslate"
@@ -2787,10 +3034,14 @@ onBeforeUnmount(() => {
 
 .media-browser {
   display: grid;
-  grid-template-columns: var(--sidebar-width, 240px) 6px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   border-top: 1px solid var(--color-light);
+
+  &--with-sidebar {
+    grid-template-columns: var(--sidebar-width, 240px) 6px minmax(0, 1fr);
+  }
 
   &__sidebar,
   &__tree,
@@ -2867,6 +3118,11 @@ onBeforeUnmount(() => {
 
   &__content {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  &__content--filter {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   &__empty-folder {
@@ -2999,7 +3255,7 @@ onBeforeUnmount(() => {
     min-width: 480px;
   }
 
-  .media-browser {
+  .media-browser--with-sidebar {
     grid-template-columns: var(--sidebar-width, 180px) 6px minmax(0, 1fr);
   }
 }

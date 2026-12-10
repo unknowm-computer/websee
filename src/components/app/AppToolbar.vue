@@ -9,6 +9,9 @@ interface Props {
   canExtractArchives: boolean;
   canShowFileInfo: boolean;
   canRefresh: boolean;
+  hasCollection: boolean;
+  filterOpen: boolean;
+  showSidebar: boolean;
   hasCheckedMedia: boolean;
   hasCheckedText: boolean;
   showCheckboxes: boolean;
@@ -31,6 +34,8 @@ const emit = defineEmits<{
   (event: "set-view", mode: MediaViewMode): void;
   (event: "show-file-info"): void;
   (event: "toggle-checkboxes"): void;
+  (event: "toggle-filter"): void;
+  (event: "toggle-sidebar"): void;
   (event: "show-options"): void;
   (event: "show-help"): void;
 }>();
@@ -66,6 +71,17 @@ const emit = defineEmits<{
     <span class="app-toolbar__separator" aria-hidden="true" />
 
     <AppToolbarButton
+      icon="thumbnail-bar"
+      label="사이드바"
+      :title="showSidebar ? '사이드바 접기' : '사이드바 펼치기'"
+      :disabled="!hasCollection"
+      :class="{ 'is-pressed': hasCollection && showSidebar }"
+      :aria-expanded="hasCollection && showSidebar"
+      :aria-controls="hasCollection ? 'file-browser-sidebar' : undefined"
+      @click="emit('toggle-sidebar')"
+    />
+
+    <AppToolbarButton
       icon="grid"
       label="썸네일"
       :class="{ 'is-pressed': viewMode === 'grid' }"
@@ -85,6 +101,18 @@ const emit = defineEmits<{
     <span class="app-toolbar__separator" aria-hidden="true" />
 
     <AppToolbarButton
+      icon="search"
+      label="파일 필터"
+      :title="filterOpen ? '파일 필터 닫고 전체 목록 보기' : '현재 폴더에서 파일명과 형식으로 목록 좁히기'"
+      :disabled="!hasCollection"
+      :class="{ 'is-pressed': filterOpen }"
+      :aria-expanded="filterOpen"
+      @click="emit('toggle-filter')"
+    />
+
+    <span class="app-toolbar__separator" aria-hidden="true" />
+
+    <AppToolbarButton
       icon="select-check-box"
       label="체크 선택"
       title="파일 목록 체크박스 표시"
@@ -95,8 +123,8 @@ const emit = defineEmits<{
     <AppToolbarButton
       v-if="hasCheckedText"
       icon="document-search"
-      label="파일에서 찾기"
-      title="체크한 텍스트·자막 파일에서 찾기"
+      label="내용 찾기"
+      title="체크한 텍스트·자막 파일의 본문에서 찾기"
       aria-haspopup="dialog"
       @click="emit('search-text')"
     />
@@ -113,8 +141,8 @@ const emit = defineEmits<{
 
     <AppToolbarButton
       icon="wallpaper-slideshow"
-      label="이미지 변환"
-      title="선택한 이미지의 형식·크기 변경 또는 무손실 최적화"
+      label="변환"
+      title="이미지 형식·크기 변환 또는 JPEG·PNG 무손실 최적화"
       aria-haspopup="dialog"
       :disabled="!canConvertImages"
       @click="emit('show-image-conversion')"

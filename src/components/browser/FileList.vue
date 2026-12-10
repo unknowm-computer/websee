@@ -25,6 +25,7 @@ interface Props {
   showCheckboxes: boolean;
   checkedIds: ReadonlySet<string>;
   checkableCount: number;
+  checkedCount: number;
 }
 
 const props = defineProps<Props>();
@@ -218,10 +219,10 @@ defineExpose({ viewportItems });
         <FileItemCheckbox
           v-if="column.key === 'name' && showCheckboxes"
           class="file-list__check"
-          label="현재 폴더 전체 선택"
-          :checked="checkableCount > 0 && checkedIds.size === checkableCount"
+          label="표시된 항목 전체 선택"
+          :checked="checkableCount > 0 && checkedCount === checkableCount"
           :indeterminate="
-            checkedIds.size > 0 && checkedIds.size < checkableCount
+            checkedCount > 0 && checkedCount < checkableCount
           "
           :highlight="true"
           :disabled="checkableCount === 0"

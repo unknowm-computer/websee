@@ -30,7 +30,7 @@ function openResult(item: MediaItem, line: number): void {
 </script>
 
 <template>
-  <AppDialog v-if="!suspended" title="선택한 파일에서 찾기" panel-class="text-search-dialog" @close="emit('close')">
+  <AppDialog v-if="!suspended" title="내용 찾기" panel-class="text-search-dialog" @close="emit('close')">
     <template #title-icon><SvgIcon name="document-search" :size="17" /></template>
     <div class="text-search-dialog__body">
       <form class="text-search-dialog__form" @submit.prevent="search">

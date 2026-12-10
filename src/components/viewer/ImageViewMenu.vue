@@ -100,7 +100,7 @@ const backgrounds = [
         @click="close($event); emit('convert')"
       >
         <SvgIcon name="wallpaper-slideshow" :size="18" />
-        이미지 변환…
+        변환…
       </button>
     </template>
   </ViewerToolbarMenu>

@@ -122,7 +122,7 @@ function sizeChange(original: number, output: number): string {
 
 <template>
   <AppDialog
-    title="이미지 변환"
+    title="변환"
     panel-class="image-conversion-dialog"
     :busy="busy"
     :close-on-backdrop-click="false"

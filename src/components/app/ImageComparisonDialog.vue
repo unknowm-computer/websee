@@ -120,7 +120,7 @@ watchEffect((onCleanup) => {
 
 <template>
   <AppDialog
-    title="이미지 변환 전후 비교"
+    title="변환 전후 비교"
     class="image-comparison-backdrop"
     panel-class="image-comparison"
     hide-footer

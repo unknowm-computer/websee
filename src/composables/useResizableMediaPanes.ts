@@ -22,9 +22,10 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 export function useResizableMediaPanes(container: Ref<HTMLElement | undefined>) {
-  const sidebarWidth = ref(readStoredSize(SIDEBAR_STORAGE_KEY, DEFAULT_SIDEBAR_WIDTH))
+  const preferredSidebarWidth = ref(readStoredSize(SIDEBAR_STORAGE_KEY, DEFAULT_SIDEBAR_WIDTH))
   const previewHeight = ref(readStoredSize(PREVIEW_STORAGE_KEY, DEFAULT_PREVIEW_HEIGHT))
   const sidebarMaxWidth = ref(SIDEBAR_MAX_WIDTH)
+  const sidebarWidth = computed(() => clamp(preferredSidebarWidth.value, SIDEBAR_MIN_WIDTH, sidebarMaxWidth.value))
   const previewMaxHeight = ref(DEFAULT_PREVIEW_HEIGHT)
   const resizing = ref<MediaPaneResizeTarget>()
   let dragStartPoint = 0
@@ -48,13 +49,12 @@ export function useResizableMediaPanes(container: Ref<HTMLElement | undefined>) 
       PREVIEW_MIN_HEIGHT,
       element.clientHeight - TREE_MIN_HEIGHT - SEPARATOR_SIZE,
     )
-    sidebarWidth.value = clamp(sidebarWidth.value, SIDEBAR_MIN_WIDTH, sidebarMaxWidth.value)
     previewHeight.value = clamp(previewHeight.value, PREVIEW_MIN_HEIGHT, previewMaxHeight.value)
   }
 
   function setPaneSize(target: MediaPaneResizeTarget, value: number): void {
     if (target === 'sidebar') {
-      sidebarWidth.value = clamp(value, SIDEBAR_MIN_WIDTH, sidebarMaxWidth.value)
+      preferredSidebarWidth.value = clamp(value, SIDEBAR_MIN_WIDTH, sidebarMaxWidth.value)
     } else {
       previewHeight.value = clamp(value, PREVIEW_MIN_HEIGHT, previewMaxHeight.value)
     }
@@ -122,7 +122,7 @@ export function useResizableMediaPanes(container: Ref<HTMLElement | undefined>) 
     },
     { flush: 'post' },
   )
-  watch(sidebarWidth, (value) => localStorage.setItem(SIDEBAR_STORAGE_KEY, String(Math.round(value))))
+  watch(preferredSidebarWidth, (value) => localStorage.setItem(SIDEBAR_STORAGE_KEY, String(Math.round(value))))
   watch(previewHeight, (value) => localStorage.setItem(PREVIEW_STORAGE_KEY, String(Math.round(value))))
 
   onBeforeUnmount(() => {

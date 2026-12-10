@@ -46,9 +46,12 @@ import removeUrl from "@/images/icons/remove.svg";
 import rotateUrl from "@/images/icons/rotate.svg";
 import saveUrl from "@/images/icons/save.svg";
 import saveAsUrl from "@/images/icons/save_as.svg";
+import searchUrl from "@/images/icons/search.svg";
+import searchUrlOff from "@/images/icons/search_off.svg";
 import selectCheckBoxUrl from "@/images/icons/select_check_box.svg";
 import subtitlesUrl from "@/images/icons/subtitles.svg";
 import subtitlesOffUrl from "@/images/icons/subtitles_off.svg";
+import thumbnailBarUrl from "@/images/icons/thumbnail_bar.svg";
 import videoUrl from "@/images/icons/video.svg";
 import wallpaperSlideshowUrl from "@/images/icons/wallpaper_slideshow.svg";
 import zoomInUrl from "@/images/icons/zoom_in.svg";
@@ -99,9 +102,12 @@ const iconUrls = {
   rotate: rotateUrl,
   save: saveUrl,
   "save-as": saveAsUrl,
+  search: searchUrl,
+  "search-off": searchUrlOff,
   "select-check-box": selectCheckBoxUrl,
   subtitles: subtitlesUrl,
   "subtitles-off": subtitlesOffUrl,
+  "thumbnail-bar": thumbnailBarUrl,
   video: videoUrl,
   "wallpaper-slideshow": wallpaperSlideshowUrl,
   "zoom-in": zoomInUrl,
