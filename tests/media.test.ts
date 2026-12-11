@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { MediaItem } from '@/types/media'
 import {
+  SUPPORTED_FILE_ACCEPT,
   buildDirectoryTree,
   formatBytes,
   formatDuration,
@@ -61,7 +62,7 @@ describe('media utilities', () => {
     expect(isTextFileName('data.JSON')).toBe(true)
     expect(isTextFileName('subtitle.SRT')).toBe(true)
     expect(isTextFileName('subtitle.SMI')).toBe(true)
-    expect(isTextFileName('notes.md')).toBe(false)
+    expect(isTextFileName('report.docx')).toBe(false)
     expect(isSupportedMediaFileName('notes.txt')).toBe(true)
     expect(isSupportedMediaFileName('notes.text')).toBe(true)
     expect(isArchiveFileName('comic.CBZ')).toBe(true)
@@ -69,6 +70,18 @@ describe('media utilities', () => {
     expect(isArchiveFileName('comic.CBR')).toBe(true)
     expect(isArchiveFileName('comic.7Z')).toBe(true)
     expect(isArchiveFileName('comic.7z.001')).toBe(false)
+  })
+
+  it('offers plain-text formats in the picker and recognizes their extensions regardless of case', () => {
+    const accepted = SUPPORTED_FILE_ACCEPT.split(',')
+    for (const ext of [
+      'md', 'markdown', 'log', 'csv', 'tsv', 'jsonl', 'ndjson', 'xml',
+      'ini', 'conf', 'toml', 'yaml', 'yml', 'html', 'htm', 'css',
+      'sami', 'vtt', 'ass', 'ssa', 'lrc',
+    ]) {
+      expect(accepted).toContain(`.${ext}`)
+      expect(isTextFileName(`example.${ext.toUpperCase()}`)).toBe(true)
+    }
   })
 
   it('sorts numbered file names naturally', () => {

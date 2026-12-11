@@ -68,8 +68,6 @@ const awaitingTranslation = computed(() => props.progress.phase === 'awaiting-tr
 </template>
 
 <style lang="scss">
-@use '../../styles/surfaces';
-
 .image-translation-status {
   position: absolute;
   z-index: 2;
@@ -80,7 +78,7 @@ const awaitingTranslation = computed(() => props.progress.phase === 'awaiting-tr
   gap: 7px 10px;
   width: min(390px, calc(100% - 24px));
   padding: 10px;
-  @include surfaces.raised-panel;
+  @include mixins.raised-panel;
 
   strong,
   p,

@@ -7,6 +7,13 @@ import { unrarCsp } from './build/unrarCsp'
 export default defineConfig({
   base: './',
   plugins: [vue(), unrarCsp()],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        additionalData: '@use "@/styles/mixins";\n',
+      },
+    },
+  },
   worker: { format: 'es', plugins: () => [unrarCsp()] },
   // Avoid a dev-server reload when a worker first opens a selected local file.
   optimizeDeps: {

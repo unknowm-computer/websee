@@ -259,7 +259,6 @@ defineExpose({ viewportItems });
           <span class="file-list__name">
             <span
               v-if="
-                entry.item.kind === 'pdf' ||
                 entry.item.kind === 'image' ||
                 entry.item.kind === 'archive-entry'
               "
@@ -279,6 +278,7 @@ defineExpose({ viewportItems });
               name="docs"
               :size="18"
             />
+            <SvgIcon v-else-if="entry.item.kind === 'pdf'" name="pdf" :size="18" />
             <SvgIcon
               v-else-if="isPlayableItem(entry.item)"
               :name="entry.item.kind"

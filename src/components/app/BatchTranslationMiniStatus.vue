@@ -81,8 +81,6 @@ function handleAction(): void {
 </template>
 
 <style lang="scss">
-@use '../../styles/surfaces';
-
 .batch-translation-mini-status {
   $panel-shadow: 3px 4px 12px rgb(0 0 0 / 34%);
 
@@ -96,7 +94,7 @@ function handleAction(): void {
   align-items: center;
   width: min(320px, calc(100% - 28px));
   padding: 8px;
-  @include surfaces.raised-panel($panel-shadow);
+  @include mixins.raised-panel($panel-shadow);
 
   > .svg-icon {
     color: var(--color-icon);

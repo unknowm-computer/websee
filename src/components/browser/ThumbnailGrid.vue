@@ -227,6 +227,7 @@ defineExpose({ moveSelectionByKey, viewportItems })
             <span v-else-if="entry.item.kind === 'text' || entry.item.kind === 'archive-text-entry'" class="thumbnail-grid__text-icon" aria-hidden="true">
               <SvgIcon name="docs" :size="58" />
             </span>
+            <SvgIcon v-else-if="entry.item.kind === 'pdf'" name="pdf" :size="58" />
             <SvgIcon v-else-if="isPlayableItem(entry.item)" :name="entry.item.kind" :size="58" />
             <span v-else class="thumbnail-grid__entry-icon" aria-hidden="true">
               <SvgIcon :name="entry.item.kind === 'image' || entry.item.kind === 'archive-entry' ? 'image' : 'file'" :size="58" />

@@ -28,11 +28,23 @@ import {
   supportsImageEnhancement,
   type ImageEnhancementRenderer,
 } from "@/services/imageEnhancement";
-import type { ImageBounds, ImageTranslationResult } from "@/types/imageTranslation";
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from "@/types/translationEngine";
+import type {
+  ImageBounds,
+  ImageTranslationResult,
+} from "@/types/imageTranslation";
 import type { MediaItem } from "@/types/media";
+import type {
+  AppleTranslationModel,
+  OcrEngineId,
+  TranslationEngineId,
+} from "@/types/translationEngine";
 import { formatBytes } from "@/utils/media";
-import { calculateAnchoredPan, clampPanValue, clampScale, getWheelPanDelta } from "@/utils/viewerGeometry";
+import {
+  calculateAnchoredPan,
+  clampPanValue,
+  clampScale,
+  getWheelPanDelta,
+} from "@/utils/viewerGeometry";
 import {
   readViewerBackground,
   readViewerEnhancementPreference,
@@ -121,7 +133,12 @@ const slideshowActive = ref(
 );
 const isFullscreen = ref(false);
 const dragPointerId = ref<number>();
-const { state: regionOcr, select: selectRegion, clear: clearRegionOcr, recognize: recognizeRegion } = useRegionOcr();
+const {
+  state: regionOcr,
+  select: selectRegion,
+  clear: clearRegionOcr,
+  recognize: recognizeRegion,
+} = useRegionOcr();
 const regionOcrActive = computed(() => regionOcr.value.phase !== "idle");
 const {
   cancel: cancelTranslation,
@@ -164,9 +181,19 @@ let imageEnhancementRequest = 0;
 let gifAnimationRequest = 0;
 
 const {
-  currentIndex, halfPages, rightFirst, side, pageLeft, pageWidth,
-  awaitingPageSize, canMovePrevious, canMoveNext,
-  toggleHalfPages, toggleReadingDirection, moveBy, restartSequence,
+  currentIndex,
+  halfPages,
+  rightFirst,
+  side,
+  pageLeft,
+  pageWidth,
+  awaitingPageSize,
+  canMovePrevious,
+  canMoveNext,
+  toggleHalfPages,
+  toggleReadingDirection,
+  moveBy,
+  restartSequence,
 } = useViewerPages({
   currentId: () => props.currentId,
   items: () => props.items,
@@ -229,17 +256,23 @@ const imageLayerStyle = computed<CSSProperties>(() => ({
   width: `${naturalWidth.value}px`,
   height: `${naturalHeight.value}px`,
 }));
-const hasTranslationResult = computed(() => translationResult.value?.itemId === props.currentId);
-const translationMenuDisabled = computed(() =>
-  !currentItem.value || imageFailed.value || props.translationDisabled || translationDeleting.value
-  || translationProcessing.value || translationProgress.value.phase === "awaiting-translation"
-  || regionOcr.value.phase === "selecting" || regionOcr.value.phase === "recognizing",
+const hasTranslationResult = computed(
+  () => translationResult.value?.itemId === props.currentId,
+);
+const translationMenuDisabled = computed(
+  () =>
+    !currentItem.value ||
+    imageFailed.value ||
+    props.translationDisabled ||
+    translationDeleting.value ||
+    translationProcessing.value ||
+    translationProgress.value.phase === "awaiting-translation" ||
+    regionOcr.value.phase === "selecting" ||
+    regionOcr.value.phase === "recognizing",
 );
 const imageEnhancementButtonLabel = computed(() => {
-  if (currentItemIsSvg.value)
-    return "SVG에서는 화질 개선을 적용하지 않습니다";
-  if (gifAnimationState.value === "checking")
-    return "GIF 애니메이션 확인 중";
+  if (currentItemIsSvg.value) return "SVG에서는 화질 개선을 적용하지 않습니다";
+  if (gifAnimationState.value === "checking") return "GIF 애니메이션 확인 중";
   if (gifAnimationState.value === "animated")
     return "움직이는 GIF에서는 화질 개선을 적용하지 않습니다";
   if (gifAnimationState.value === "unavailable")
@@ -248,14 +281,21 @@ const imageEnhancementButtonLabel = computed(() => {
 });
 
 function beginRegionSelection(): void {
-  if (!pageElement.value || !naturalWidth.value || !naturalHeight.value || translationMenuDisabled.value) return;
+  if (
+    !pageElement.value ||
+    !naturalWidth.value ||
+    !naturalHeight.value ||
+    translationMenuDisabled.value
+  )
+    return;
   dismissTranslationNotice();
   dismissTranslationStatus();
   selectRegion();
 }
 
 function extractSelection(bounds: ImageBounds): void {
-  if (currentItem.value) void recognizeRegion(currentItem.value.file, bounds, props.ocrEngine);
+  if (currentItem.value)
+    void recognizeRegion(currentItem.value.file, bounds, props.ocrEngine);
 }
 
 function closeRegionOcr(): void {
@@ -271,7 +311,8 @@ function translateCurrentImage(bubbleRegionsOverride?: boolean): void {
 
 async function deleteCurrentTranslation(): Promise<void> {
   const item = currentItem.value;
-  if (!item || !hasSavedTranslation.value || translationMenuDisabled.value) return;
+  if (!item || !hasSavedTranslation.value || translationMenuDisabled.value)
+    return;
   clearRegionOcr();
   translationDeleting.value = true;
   try {
@@ -614,7 +655,11 @@ function handleWheel(event: WheelEvent): void {
     return;
   }
 
-  const delta = getWheelPanDelta(event, availableStageWidth.value, availableStageHeight.value);
+  const delta = getWheelPanDelta(
+    event,
+    availableStageWidth.value,
+    availableStageHeight.value,
+  );
   setPan(panX.value - delta.x, panY.value - delta.y);
 }
 
@@ -662,19 +707,29 @@ function handleKeydown(event: KeyboardEvent): void {
   if (eventTarget instanceof Element && eventTarget.closest(".dialog-backdrop"))
     return;
 
-  if (eventTarget instanceof Element && eventTarget.closest(".viewer-toolbar-menu")) return;
+  if (
+    eventTarget instanceof Element &&
+    eventTarget.closest(".viewer-toolbar-menu")
+  )
+    return;
   if (regionOcrActive.value && event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
     closeRegionOcr();
     return;
   }
-  if (regionOcr.value.phase === "selecting"
-      || (eventTarget instanceof Element && eventTarget.closest(".image-ocr-result"))) return;
+  if (
+    regionOcr.value.phase === "selecting" ||
+    (eventTarget instanceof Element && eventTarget.closest(".image-ocr-result"))
+  )
+    return;
   if (eventTarget instanceof HTMLButtonElement) {
     if (event.key === " ") return;
-    if (eventTarget.getAttribute("aria-haspopup") === "menu"
-        && (event.key === "ArrowDown" || event.key === "ArrowUp")) return;
+    if (
+      eventTarget.getAttribute("aria-haspopup") === "menu" &&
+      (event.key === "ArrowDown" || event.key === "ArrowUp")
+    )
+      return;
   }
 
   if (event.key === "Escape") {
@@ -744,7 +799,10 @@ function advanceSlideshow(): void {
     moveBy(1);
     return;
   }
-  if (props.slideshowPreference.loop && (props.items.length > 1 || side.value)) {
+  if (
+    props.slideshowPreference.loop &&
+    (props.items.length > 1 || side.value)
+  ) {
     restartSequence();
     return;
   }
@@ -753,7 +811,13 @@ function advanceSlideshow(): void {
 
 function syncSlideshowTimer(): void {
   stopSlideshowTimer();
-  if (!props.slideshowPreference.enabled || !slideshowActive.value || regionOcrActive.value || props.suspended) return;
+  if (
+    !props.slideshowPreference.enabled ||
+    !slideshowActive.value ||
+    regionOcrActive.value ||
+    props.suspended
+  )
+    return;
   slideshowTimer = window.setInterval(
     advanceSlideshow,
     props.slideshowPreference.intervalSeconds * 1000,
@@ -849,7 +913,9 @@ onBeforeUnmount(() => {
       </button>
       <strong>
         {{ currentIndex + 1 }} / {{ items.length }}
-        <template v-if="side"> · {{ side === 'left' ? '왼쪽' : '오른쪽' }}</template>
+        <template v-if="side">
+          · {{ side === "left" ? "왼쪽" : "오른쪽" }}</template
+        >
       </strong>
       <button
         type="button"
@@ -869,9 +935,13 @@ onBeforeUnmount(() => {
       />
       <span class="image-viewer__separator" />
       <ImageViewMenu
-        :conversion-disabled="!currentItem || !isConvertibleImageName(currentItem.name)"
+        :conversion-disabled="
+          !currentItem || !isConvertibleImageName(currentItem.name)
+        "
         :enhancement-active="imageEnhancementActive"
-        :enhancement-disabled="!currentItem || imageFailed || !imageEnhancementSupported"
+        :enhancement-disabled="
+          !currentItem || imageFailed || !imageEnhancementSupported
+        "
         :enhancement-label="imageEnhancementButtonLabel"
         :half-pages="halfPages"
         :right-first="rightFirst"
@@ -887,7 +957,11 @@ onBeforeUnmount(() => {
         v-if="translationEnabled"
         :key="currentId"
         :disabled="translationMenuDisabled"
-        :title="translationDisabled ? '폴더 일괄 번역이 진행 중입니다.' : 'OCR 메뉴 (텍스트 추출 및 번역)'"
+        :title="
+          translationDisabled
+            ? '폴더 일괄 번역이 진행 중입니다.'
+            : 'OCR 메뉴 (텍스트 추출 및 번역)'
+        "
         :has-result="hasTranslationResult"
         :has-saved-result="hasSavedTranslation"
         :use-bubble-regions="useBubbleRegions"
@@ -1069,7 +1143,9 @@ onBeforeUnmount(() => {
     </div>
 
     <footer v-if="currentItem" class="image-viewer__status">
-      <span class="status-cell" :title="currentItem.path">{{ currentItem.name }}</span>
+      <span class="status-cell" :title="currentItem.path">{{
+        currentItem.name
+      }}</span>
       <span class="status-cell">{{ formatBytes(currentItem.size) }}</span>
       <span class="status-cell">{{ currentItem.format }}</span>
       <span class="status-cell">
@@ -1087,7 +1163,11 @@ onBeforeUnmount(() => {
 .image-viewer {
   --viewer-background-light: #fff;
   --viewer-background-dark: #252525;
-  --viewer-background-checkerboard: repeating-conic-gradient(#bcbcbc 0 25%, #dedede 0 50%) 0 0 / 16px 16px;
+  --viewer-background-checkerboard: repeating-conic-gradient(
+      #bcbcbc 0 25%,
+      #dedede 0 50%
+    )
+    0 0 / 16px 16px;
   position: fixed;
   z-index: 100;
   inset: 0;
@@ -1128,7 +1208,8 @@ onBeforeUnmount(() => {
 
       &:active,
       &.is-pressed {
-        padding: 4px calc(var(--toolbar-button-padding) - 1px) 2px calc(var(--toolbar-button-padding) + 1px);
+        padding: 4px calc(var(--toolbar-button-padding) - 1px) 2px
+          calc(var(--toolbar-button-padding) + 1px);
         background: var(--color-pressed);
         border-color: var(--border-pressed);
       }
@@ -1149,18 +1230,24 @@ onBeforeUnmount(() => {
   }
 
   &__separator {
+    @include mixins.toolbar-separator;
     flex: 0 0 1px;
     align-self: stretch;
-    margin: 2px 4px;
-    background: var(--color-shadow);
-    box-shadow: 1px 0 var(--color-light);
   }
 
   @container imageViewerToolbar (max-width: 1000px) {
-    &__button-label { display: none; }
-    &__toolbar button { --toolbar-button-padding: clamp(3px, 0.8cqi, 9px); }
-    &__toolbar strong { min-width: 4ch; }
-    &__separator { margin-inline: 1px; }
+    &__button-label {
+      display: none;
+    }
+    &__toolbar button {
+      --toolbar-button-padding: clamp(3px, 0.8cqi, 9px);
+    }
+    &__toolbar strong {
+      min-width: 4ch;
+    }
+    &__separator {
+      margin-inline: 1px;
+    }
   }
 
   &__stage {
@@ -1198,8 +1285,12 @@ onBeforeUnmount(() => {
       background-size: var(--viewer-checker-size) var(--viewer-checker-size);
     }
 
-    &[data-background="light"] { background: var(--viewer-background-light); }
-    &[data-background="dark"] { background: var(--viewer-background-dark); }
+    &[data-background="light"] {
+      background: var(--viewer-background-light);
+    }
+    &[data-background="dark"] {
+      background: var(--viewer-background-dark);
+    }
 
     &.is-split {
       overflow: hidden;

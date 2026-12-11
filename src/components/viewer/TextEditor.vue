@@ -53,7 +53,7 @@ const KOREAN_EDITOR_PHRASES = {
 
 function getLanguageExtension(format: string): Extension[] {
   if (format === 'JSON') return [json()]
-  if (format === 'SMI') return [html()]
+  if (['SMI', 'SAMI', 'HTML', 'HTM'].includes(format)) return [html()]
   return []
 }
 

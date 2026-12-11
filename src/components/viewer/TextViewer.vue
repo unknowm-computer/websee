@@ -9,7 +9,7 @@ import {
 } from "vue";
 
 import SvgIcon from "@/components/common/SvgIcon.vue";
-import { getTextSearchLocation } from "@/services/textFileSearch";
+import TextLineNumbers from "@/components/viewer/TextLineNumbers.vue";
 import type { TextEditorActivityStatus } from "@/services/textEditorStatus";
 import {
   readTextFile,
@@ -22,6 +22,7 @@ import {
   type TextFileEncoding,
   type TextFileEncodingSelection,
 } from "@/services/textFile";
+import { getTextSearchLocation } from "@/services/textFileSearch";
 import type { MediaItem } from "@/types/media";
 import { formatBytes, getExtension } from "@/utils/media";
 
@@ -42,8 +43,10 @@ const emit = defineEmits<{
   (event: "saved", itemId: string, file: File): void;
 }>();
 
+const LINE_NUMBERS_STORAGE_KEY = "websee-text-viewer-line-numbers";
+const showLineNumbers = ref(localStorage.getItem(LINE_NUMBERS_STORAGE_KEY) === "true");
 const root = ref<HTMLElement>();
-const contentElement = ref<HTMLElement>();
+const contentElement = ref<HTMLPreElement>();
 const searchMark = ref<HTMLElement>();
 const content = ref<TextFileContent>();
 const editedText = ref("");
@@ -74,15 +77,16 @@ const saveEncoding = computed(() =>
     : encodingSelection.value,
 );
 const dirty = computed(
-  () => editing.value && (
-    editedText.value !== savedText.value ||
-    saveEncoding.value !== savedEncoding.value
-  ),
+  () =>
+    editing.value &&
+    (editedText.value !== savedText.value ||
+      saveEncoding.value !== savedEncoding.value),
 );
 const encodingStatusText = computed(() => {
   const sourceEncoding = content.value?.encoding;
   if (!sourceEncoding || !saveEncoding.value) return "";
-  if (encodingSelection.value === "auto") return `${sourceEncoding} 원본 형식 유지`;
+  if (encodingSelection.value === "auto")
+    return `${sourceEncoding} 원본 형식 유지`;
   return sourceEncoding === saveEncoding.value
     ? `${saveEncoding.value} 형식으로 저장`
     : `${sourceEncoding} → ${saveEncoding.value}로 저장 예정`;
@@ -90,12 +94,23 @@ const encodingStatusText = computed(() => {
 const editorFormat = computed(() =>
   getExtension(props.item.name).toUpperCase(),
 );
-const searchLocation = computed(() => content.value && props.initialLine
-  ? getTextSearchLocation(content.value.text, props.initialLine, props.initialQuery)
-  : undefined);
-watch([searchMark, searchLocation], ([mark]) => {
-  mark?.scrollIntoView({ block: "center" });
-}, { flush: "post" });
+const displayText = computed(() => toEditorText(content.value?.text ?? ""));
+const searchLocation = computed(() =>
+  props.initialLine
+    ? getTextSearchLocation(
+        displayText.value,
+        props.initialLine,
+        props.initialQuery,
+      )
+    : undefined,
+);
+watch(
+  [searchMark, searchLocation],
+  ([mark]) => {
+    mark?.scrollIntoView({ block: "center" });
+  },
+  { flush: "post" },
+);
 const editorActivityText = computed(() => {
   const status = editorActivityStatus.value;
   if (!status) return "";
@@ -106,6 +121,11 @@ const editorActivityText = computed(() => {
 
 function focusViewer(): void {
   void nextTick(() => root.value?.focus());
+}
+
+function toggleLineNumbers(): void {
+  showLineNumbers.value = !showLineNumbers.value;
+  localStorage.setItem(LINE_NUMBERS_STORAGE_KEY, String(showLineNumbers.value));
 }
 
 function updateEditedText(value: string): void {
@@ -184,7 +204,7 @@ async function loadContent(): Promise<void> {
     );
     if (currentRequestId !== requestId) return;
     content.value = nextContent;
-    editedText.value = toEditorText(nextContent.text);
+    editedText.value = displayText.value;
     savedText.value = editedText.value;
     savedEncoding.value = nextContent.encoding;
   } catch {
@@ -200,9 +220,10 @@ function changeEncoding(event: Event): void {
   const select = event.currentTarget;
   if (!(select instanceof HTMLSelectElement)) return;
   const selection = select.value;
-  const nextEncoding = selection === "auto"
-    ? "auto"
-    : TEXT_FILE_ENCODINGS.find((encoding) => encoding === selection);
+  const nextEncoding =
+    selection === "auto"
+      ? "auto"
+      : TEXT_FILE_ENCODINGS.find((encoding) => encoding === selection);
   if (!nextEncoding || nextEncoding === encodingSelection.value) return;
   if (loading.value || saving.value) {
     select.value = encodingSelection.value;
@@ -221,7 +242,7 @@ function startEditing(): void {
   if (!canEdit.value || !content.value) return;
   saveMessage.value = "";
   encodingSelection.value = readEncodingSelection.value;
-  savedText.value = toEditorText(content.value.text);
+  savedText.value = displayText.value;
   editedText.value = savedText.value;
   savedEncoding.value = content.value.encoding;
   editorActivityStatus.value = undefined;
@@ -230,7 +251,7 @@ function startEditing(): void {
 
 function cancelEditing(): void {
   if (!confirmDiscardChanges()) return;
-  savedText.value = toEditorText(content.value?.text ?? "");
+  savedText.value = displayText.value;
   editedText.value = savedText.value;
   savedEncoding.value = content.value?.encoding;
   encodingSelection.value = readEncodingSelection.value;
@@ -280,9 +301,10 @@ async function saveOriginal(): Promise<void> {
         : `${result.encoding} 형식으로 원본 파일에 저장했습니다.`;
   } catch (error) {
     if (currentRequestId === requestId) {
-      saveMessage.value = error instanceof TextFileSaveError
-        ? error.message
-        : "원본 파일에 저장하지 못했습니다.";
+      saveMessage.value =
+        error instanceof TextFileSaveError
+          ? error.message
+          : "원본 파일에 저장하지 못했습니다.";
     }
   } finally {
     if (currentRequestId === requestId) saving.value = false;
@@ -328,11 +350,14 @@ async function saveAs(): Promise<void> {
         ? "새 파일로 저장했습니다."
         : `${result.encoding} 형식의 새 파일로 저장했습니다.`;
   } catch (error) {
-    if (currentRequestId === requestId &&
-      !(error instanceof DOMException && error.name === "AbortError")) {
-      saveMessage.value = error instanceof TextFileSaveError
-        ? error.message
-        : "새 파일로 저장하지 못했습니다.";
+    if (
+      currentRequestId === requestId &&
+      !(error instanceof DOMException && error.name === "AbortError")
+    ) {
+      saveMessage.value =
+        error instanceof TextFileSaveError
+          ? error.message
+          : "새 파일로 저장하지 못했습니다.";
     }
   } finally {
     if (currentRequestId === requestId) saving.value = false;
@@ -370,9 +395,11 @@ onMounted(async () => {
         <select
           class="text-viewer__encoding"
           aria-label="텍스트 인코딩"
-          :title="editing
-            ? '저장할 인코딩 선택 (자동 감지는 원본 유지)'
-            : '텍스트 인코딩을 선택하여 다시 읽기'"
+          :title="
+            editing
+              ? '저장할 인코딩 선택 (자동 감지는 원본 유지)'
+              : '텍스트 인코딩을 선택하여 다시 읽기'
+          "
           :value="encodingSelection"
           :disabled="loading || saving"
           @change="changeEncoding"
@@ -387,6 +414,18 @@ onMounted(async () => {
             {{ encoding }}
           </option>
         </select>
+        <button
+          v-if="!editing"
+          type="button"
+          class="action-button"
+          aria-label="줄 번호 표시"
+          :title="showLineNumbers ? '줄 번호 숨기기' : '줄 번호 표시'"
+          :aria-pressed="showLineNumbers"
+          @keydown.enter.stop
+          @click="toggleLineNumbers"
+        >
+          <SvgIcon name="format-list-numbered" :size="18" />
+        </button>
         <template v-if="editing">
           <button
             v-if="hasOriginalFileHandle"
@@ -435,6 +474,9 @@ onMounted(async () => {
         >
           <SvgIcon name="edit" :size="18" />
         </button>
+
+        <span class="text-viewer__actions-separator" aria-hidden="true" />
+
         <button
           class="action-button"
           type="button"
@@ -450,7 +492,11 @@ onMounted(async () => {
       <SvgIcon name="refresh" :size="36" class="loading-spin" />
       <strong>텍스트를 읽는 중입니다...</strong>
     </div>
-    <div v-else-if="errorMessage" class="text-viewer__state notranslate" translate="no">
+    <div
+      v-else-if="errorMessage"
+      class="text-viewer__state notranslate"
+      translate="no"
+    >
       <SvgIcon name="docs" :size="36" />
       <strong>{{ errorMessage }}</strong>
     </div>
@@ -465,16 +511,25 @@ onMounted(async () => {
       @activity-status="updateEditorActivityStatus"
       @update:model-value="updateEditedText"
     />
-    <pre v-else ref="contentElement" class="text-viewer__content" translate="yes"><template v-if="content && searchLocation">{{
-      content.text.slice(0, searchLocation.from)
-    }}<mark ref="searchMark">{{ content.text.slice(searchLocation.from, searchLocation.to) }}</mark>{{
-      content.text.slice(searchLocation.to)
-    }}</template><template v-else>{{ content?.text }}</template></pre>
+    <div v-else class="text-viewer__document">
+      <TextLineNumbers v-if="showLineNumbers" :body="contentElement" />
+      <pre
+        ref="contentElement"
+        class="text-viewer__content"
+        translate="yes"
+      ><template v-if="searchLocation">{{
+        displayText.slice(0, searchLocation.from)
+      }}<mark ref="searchMark">{{ displayText.slice(searchLocation.from, searchLocation.to) }}</mark>{{
+        displayText.slice(searchLocation.to)
+      }}</template><template v-else>{{ displayText }}</template><span v-if="showLineNumbers" class="text-viewer__end" aria-hidden="true" /></pre>
+    </div>
 
     <footer class="notranslate" translate="no">
       <span class="status-cell">{{ formatBytes(item.size) }}</span>
       <span class="status-cell">{{ item.format }}</span>
-      <span class="status-cell">{{ content?.encoding ?? "인코딩 확인 중" }}</span>
+      <span class="status-cell">{{
+        content?.encoding ?? "인코딩 확인 중"
+      }}</span>
       <div class="status-cell text-viewer__status">
         <span v-if="saveMessage" class="text-viewer__save-message">{{
           saveMessage
@@ -537,19 +592,33 @@ onMounted(async () => {
     height: 27px;
     padding: 0;
     place-items: center;
+
+    &[aria-pressed="true"] {
+      --button-background: var(--color-pressed);
+      --button-color: var(--color-selection);
+      border-color: var(--border-pressed);
+    }
+  }
+
+  &__actions-separator {
+    @include mixins.toolbar-separator;
+  }
+
+  &__document {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: 0;
+    font: 16px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
   }
 
   &__content {
+    grid-column: 2;
     min-width: 0;
     min-height: 0;
-    padding: 20px 24px;
+    padding: 20px 12px;
     margin: 0;
     overflow: auto;
-    font:
-      16px/1.6 ui-monospace,
-      SFMono-Regular,
-      Consolas,
-      monospace;
+    font: inherit;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 4;
@@ -559,6 +628,12 @@ onMounted(async () => {
       color: inherit;
       background: var(--color-highlight);
     }
+  }
+
+  &__end {
+    display: inline-block;
+    height: 1.6em;
+    vertical-align: top;
   }
 
   &__state {

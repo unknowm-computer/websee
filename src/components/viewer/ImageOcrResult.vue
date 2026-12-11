@@ -57,8 +57,6 @@ async function copyText(): Promise<void> {
 </template>
 
 <style lang="scss">
-@use '../../styles/surfaces';
-
 .image-ocr-result {
   position: absolute;
   z-index: 2;
@@ -73,7 +71,7 @@ async function copyText(): Promise<void> {
   overflow: auto;
   cursor: auto;
   user-select: text;
-  @include surfaces.raised-panel;
+  @include mixins.raised-panel;
 
   &__header,
   &__actions {

@@ -233,8 +233,6 @@ onMounted(() => surface.value?.focus({ preventScroll: true }));
 </template>
 
 <style lang="scss">
-@use "../../styles/surfaces";
-
 .image-ocr-selection {
   position: absolute;
   z-index: 2;
@@ -255,7 +253,7 @@ onMounted(() => surface.value?.focus({ preventScroll: true }));
     padding: 4px 6px 4px 10px;
     translate: -50% 0;
     pointer-events: none;
-    @include surfaces.raised-panel;
+    @include mixins.raised-panel;
 
     button {
       flex: none;

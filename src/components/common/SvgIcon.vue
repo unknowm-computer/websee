@@ -27,6 +27,7 @@ import fitWidthUrl from "@/images/icons/fit_width.svg";
 import folderUrl from "@/images/icons/folder.svg";
 import folderOpenUrl from "@/images/icons/folder_open.svg";
 import folderZipUrl from "@/images/icons/folder_zip.svg";
+import formatListNumberedUrl from "@/images/icons/format_list_numbered.svg";
 import fullscreenUrl from "@/images/icons/fullscreen.svg";
 import fullscreenExitUrl from "@/images/icons/fullscreen_exit.svg";
 import translateUrl from "@/images/icons/g_translate.svg";
@@ -39,6 +40,7 @@ import infoUrl from "@/images/icons/info.svg";
 import listUrl from "@/images/icons/list.svg";
 import openInNewUrl from "@/images/icons/open_in_new.svg";
 import optionsUrl from "@/images/icons/options.svg";
+import pdfUrl from "@/images/icons/pdf.svg";
 import playUrl from "@/images/icons/play.svg";
 import realSizeUrl from "@/images/icons/real_size.svg";
 import refreshUrl from "@/images/icons/refresh.svg";
@@ -83,6 +85,7 @@ const iconUrls = {
   folder: folderUrl,
   "folder-open": folderOpenUrl,
   "folder-zip": folderZipUrl,
+  "format-list-numbered": formatListNumberedUrl,
   fullscreen: fullscreenUrl,
   "fullscreen-exit": fullscreenExitUrl,
   glyphs: glyphsUrl,
@@ -95,6 +98,7 @@ const iconUrls = {
   list: listUrl,
   "open-in-new": openInNewUrl,
   options: optionsUrl,
+  pdf: pdfUrl,
   play: playUrl,
   refresh: refreshUrl,
   minus: removeUrl,

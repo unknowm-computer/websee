@@ -1,6 +1,12 @@
 import type { MediaDirectoryNode, MediaItem, MediaSortKey, PlayableItem } from '@/types/media'
 
-const TEXT_EXTENSIONS = new Set(['json', 'smi', 'srt', 'text', 'txt'])
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'text', 'md', 'markdown', 'log',
+  'csv', 'tsv', 'json', 'jsonl', 'ndjson', 'xml',
+  'ini', 'conf', 'toml', 'yaml', 'yml',
+  'html', 'htm', 'css',
+  'srt', 'smi', 'sami', 'vtt', 'ass', 'ssa', 'lrc',
+])
 
 const mimeTypes = new Map(Object.entries({
   avif: 'image/avif',

@@ -30,8 +30,6 @@ const emit = defineEmits<{
 </template>
 
 <style lang="scss">
-@use '../../styles/surfaces';
-
 .image-translation-toast {
   position: absolute;
   z-index: 3;
@@ -43,7 +41,7 @@ const emit = defineEmits<{
   align-items: center;
   width: min(430px, calc(100% - 24px));
   padding: 9px 10px;
-  @include surfaces.raised-panel;
+  @include mixins.raised-panel;
 
   button {
     display: grid;

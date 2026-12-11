@@ -5,3 +5,10 @@
   border-color: var(--border-raised);
   box-shadow: $shadow;
 }
+
+@mixin toolbar-separator() {
+  width: 1px;
+  margin: 2px 4px;
+  background: var(--color-shadow);
+  box-shadow: 1px 0 var(--color-light);
+}

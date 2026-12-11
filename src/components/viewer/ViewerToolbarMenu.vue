@@ -130,8 +130,6 @@ watch(open, (visible, _, onCleanup) => {
 </template>
 
 <style lang="scss">
-@use "../../styles/surfaces";
-
 .viewer-toolbar-menu {
   position: absolute;
   z-index: 4;
@@ -140,7 +138,7 @@ watch(open, (visible, _, onCleanup) => {
   max-width: calc(100% - 12px);
   overflow-y: auto;
   padding: 3px;
-  @include surfaces.raised-panel(3px 4px 10px rgb(0 0 0 / 42%));
+  @include mixins.raised-panel(3px 4px 10px rgb(0 0 0 / 42%));
 
   button {
     display: flex;

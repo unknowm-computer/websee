@@ -46,8 +46,8 @@ const emit = defineEmits<{
         <strong>변환</strong>에서 원하는 크기의 PNG로 저장할 수 있습니다.
       </p>
       <p>
-        TXT, TEXT, JSON, SRT, SMI 파일은 상세보기의
-        <strong>편집</strong> 버튼으로 수정할 수 있습니다. 원본 쓰기 권한이
+        텍스트 뷰어는 Markdown, 로그, CSV, 설정 파일, HTML, 자막 등을 원문으로
+        표시합니다. 상세보기의 <strong>편집</strong> 버튼으로 수정할 수 있습니다. 원본 쓰기 권한이
         있으면 바로 저장하고, 권한이 없거나 압축파일 내부의 텍스트이면
         <strong>다른 이름으로 저장</strong>을 사용합니다. 편집 중에는
         <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd>로 저장할 수 있습니다.

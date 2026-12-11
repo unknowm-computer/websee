@@ -103,7 +103,11 @@ const emit = defineEmits<{
     <AppToolbarButton
       icon="search"
       label="파일 필터"
-      :title="filterOpen ? '파일 필터 닫고 전체 목록 보기' : '현재 폴더에서 파일명과 형식으로 목록 좁히기'"
+      :title="
+        filterOpen
+          ? '파일 필터 닫고 전체 목록 보기'
+          : '현재 폴더에서 파일명과 형식으로 목록 좁히기'
+      "
       :disabled="!hasCollection"
       :class="{ 'is-pressed': filterOpen }"
       :aria-expanded="filterOpen"
@@ -246,10 +250,7 @@ const emit = defineEmits<{
   }
 
   &__separator {
-    width: 1px;
-    margin: 2px 4px;
-    background: var(--color-shadow);
-    box-shadow: 1px 0 var(--color-light);
+    @include mixins.toolbar-separator;
   }
 
   &--icons-only {

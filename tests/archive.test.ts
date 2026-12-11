@@ -43,7 +43,7 @@ describe('archive sources', () => {
       'chapter/10.jpg': strToU8('ten'),
       'chapter/2.jpg': strToU8('two'),
       'chapter/1.jpg': strToU8('one'),
-      'chapter/readme.txt': strToU8('ignore'),
+      'chapter/readme.md': strToU8('# 안내'),
     })
     const archive = new File([archiveBytes], 'sample.cbz', { type: 'application/zip' })
 
@@ -65,16 +65,16 @@ describe('archive sources', () => {
       'archive-text-entry',
     ])
     expect(index.items.every((item) => item.file === archive)).toBe(true)
-    expect(names).toEqual(['1.jpg', '2.jpg', '10.jpg', 'readme.txt'])
+    expect(names).toEqual(['1.jpg', '2.jpg', '10.jpg', 'readme.md'])
 
     const extracted = await extractArchiveEntry(index, sortedItems[1])
     expect(extracted.name).toBe('2.jpg')
     expect(new TextDecoder().decode(await extracted.arrayBuffer())).toBe('two')
 
     const extractedText = await extractArchiveEntry(index, sortedItems[3])
-    expect(extractedText.name).toBe('readme.txt')
+    expect(extractedText.name).toBe('readme.md')
     expect(extractedText.type).toBe('text/plain')
-    expect(new TextDecoder().decode(await extractedText.arrayBuffer())).toBe('ignore')
+    expect(new TextDecoder().decode(await extractedText.arrayBuffer())).toBe('# 안내')
   })
 
   it('recognizes loose and archived playback files and extracts them with a media MIME type', async () => {

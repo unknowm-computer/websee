@@ -34,9 +34,10 @@ const documentItem = computed(() =>
     : undefined,
 );
 const footerItem = computed(() => previewItem.value ?? documentItem.value);
-const emptyIcon = computed(() =>
-  documentItem.value ? "file" : props.loading ? "refresh" : "image",
-);
+const emptyIcon = computed(() => {
+  if (documentItem.value) return documentItem.value.kind === "pdf" ? "pdf" : "file";
+  return props.loading ? "refresh" : "image";
+});
 const emptyMessage = computed(() => {
   if (props.item?.kind === "pdf")
     return "더블클릭하거나 Enter를 눌러 새 탭에서 PDF를 여세요.";
