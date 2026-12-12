@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, reactive } from 'vue'
 import { createAttentionSound } from '@/services/attentionSound'
 import { ImageTranslationRunner } from '@/services/imageTranslation/imageTranslationRunner'
 import type { SupportedSourceLanguage } from '@/services/imageTranslation/chromeTranslator'
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import type {
+  AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage,
+} from '@/types/translationEngine'
 import type {
   BatchTranslationRun,
   BatchTranslationState,
@@ -55,6 +57,7 @@ export function useBatchImageTranslation(
   getAppleModel: () => AppleTranslationModel = () => 'low-latency',
   getOcrEngine: () => OcrEngineId = () => 'baberu',
   getUseBubbleRegions: () => boolean = () => true,
+  getVisionOcrLanguage: () => VisionOcrLanguage = () => 'auto',
 ) {
   const state = reactive<BatchTranslationState>(createInitialState())
   const active = computed(() => ACTIVE_PHASES.has(state.phase))
@@ -173,7 +176,9 @@ export function useBatchImageTranslation(
     pauseRequested = false
     stopRequested = false
     controller = new AbortController()
-    runner = new ImageTranslationRunner(getEngine(), getAppleModel(), getOcrEngine(), getUseBubbleRegions())
+    runner = new ImageTranslationRunner(
+      getEngine(), getAppleModel(), getOcrEngine(), getUseBubbleRegions(), getVisionOcrLanguage(),
+    )
     attentionSound.prepare()
     state.phase = 'requesting-permission'
     state.message = '번역 결과를 저장할 폴더 권한을 확인하는 중입니다.'

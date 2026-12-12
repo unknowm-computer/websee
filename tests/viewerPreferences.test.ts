@@ -5,6 +5,7 @@ import {
   readTranslationEnginePreference,
   readAppleTranslationModelPreference,
   readOcrEnginePreference,
+  readVisionOcrLanguagePreference,
   readViewerBackground,
   readViewerEnhancementPreference,
   readViewerSlideshowPreference,
@@ -19,6 +20,7 @@ import {
   writeTranslationEnginePreference,
   writeAppleTranslationModelPreference,
   writeOcrEnginePreference,
+  writeVisionOcrLanguagePreference,
 } from '@/utils/viewerPreferences'
 
 function createStorage(initialEntries: Record<string, string> = {}): Storage {
@@ -156,6 +158,26 @@ describe('translation enabled preference', () => {
 
     writeTranslationEnabledPreference(storage, false)
     expect(readTranslationEnabledPreference(storage)).toBe(false)
+  })
+})
+
+describe('Vision OCR source language preference', () => {
+  it('uses auto detection by default and ignores unsupported or ambiguous language codes', () => {
+    expect(readVisionOcrLanguagePreference(createStorage())).toBe('auto')
+    for (const language of ['zh', 'zh-hans', 'fr', 'invalid']) {
+      expect(readVisionOcrLanguagePreference(createStorage({ 'websee-vision-ocr-language': language }))).toBe('auto')
+    }
+  })
+
+  it('keeps each language distinct and independent of the active OCR engine', () => {
+    const storage = createStorage()
+    for (const language of ['ja', 'en', 'zh-Hans', 'zh-Hant', 'ko', 'auto'] as const) {
+      writeVisionOcrLanguagePreference(storage, language)
+      writeOcrEnginePreference(storage, 'baberu')
+      expect(readVisionOcrLanguagePreference(storage)).toBe(language)
+      writeOcrEnginePreference(storage, 'apple-vision')
+      expect(readVisionOcrLanguagePreference(storage)).toBe(language)
+    }
   })
 })
 

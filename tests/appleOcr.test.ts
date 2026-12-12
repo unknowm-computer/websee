@@ -45,6 +45,7 @@ function mockNativeHost(respond: (request: Record<string, unknown>) => unknown) 
 function mockImage(width = 200, height = 100) {
   const bitmap = { width, height, close: vi.fn() }
   const draw = vi.fn()
+  const contexts: Array<{ filter: string }> = []
   const closeCrop = vi.fn()
   const convert = vi.fn(async () => new Blob(['test-image'], { type: 'image/jpeg' }))
   vi.stubGlobal('Image', class {
@@ -55,11 +56,15 @@ function mockImage(width = 200, height = 100) {
   vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap))
   vi.stubGlobal('OffscreenCanvas', class {
     constructor(readonly width: number, readonly height: number) {}
-    getContext() { return { fillStyle: '', fillRect: vi.fn(), drawImage: draw } }
+    getContext() {
+      const context = { fillStyle: '', fillRect: vi.fn(), drawImage: draw, filter: 'none' }
+      contexts.push(context)
+      return context
+    }
     transferToImageBitmap() { return { width: this.width, height: this.height, close: closeCrop } }
     convertToBlob = convert
   })
-  return { bitmap, convert, draw, closeCrop }
+  return { bitmap, convert, draw, closeCrop, contexts }
 }
 
 afterEach(() => {
@@ -79,6 +84,15 @@ describe('macOS Vision OCR', () => {
   it('requests a helper update for full-image layout on a crop-only helper', async () => {
     mockNativeHost(() => ({ type: 'result', value: 'websee-translation-v3' }))
     await expect(checkAppleOcr(undefined, true)).rejects.toThrow('업데이트')
+  })
+
+  it('requires explicit language support only when a source language is selected', async () => {
+    mockNativeHost(() => ({ type: 'result', value: 'websee-translation-v3' }))
+    await checkAppleOcr(undefined, false, 'auto')
+    await expect(checkAppleOcr(undefined, false, 'ja')).rejects.toThrow('원문 언어')
+    const { requests } = mockNativeHost(() => ({ type: 'result', value: 'ocr-language' }))
+    await checkAppleOcr(undefined, true, 'zh-Hans')
+    expect(requests).toEqual([{ operation: 'ping', capability: 'ocr-language' }])
   })
 
   it('maps normalized Vision lines back to the original size after downscaling', async () => {
@@ -105,8 +119,44 @@ describe('macOS Vision OCR', () => {
     await expect(recognizeAppleImage(file, signal)).rejects.toThrow('글자 위치')
   })
 
+  it('reads a blank page once at its original size with the selected language and no filter', async () => {
+    const { draw, contexts } = mockImage()
+    const { requests } = mockNativeHost(() => ({ type: 'result', value: [] }))
+    const result = await recognizeAppleImage(new File([], 'empty.png'), new AbortController().signal, 'zh-Hant')
+    expect(result.regions).toEqual([])
+    expect(requests).toMatchObject([{ operation: 'ocr-layout', sourceLanguage: 'zh-Hant' }])
+    expect(draw).toHaveBeenCalledOnce()
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 200, 100)
+    expect(contexts[0].filter).toBe('none')
+  })
+
+  it('caps oversized pages at the helper pixel limit and returns original coordinates', async () => {
+    const { draw } = mockImage(16000, 8000)
+    const { requests } = mockNativeHost(() => ({ type: 'result', value: [
+      { text: 'A', confidence: 1, x: 0.25, y: 0.5, width: 0.5, height: 0.125, rotation: 0 },
+    ] }))
+    const result = await recognizeAppleImage(new File([], 'scan.png'), new AbortController().signal)
+    expect(requests).toHaveLength(1)
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 8000, 4000)
+    expect(result.regions[0].bounds).toEqual({ x: 4000, y: 4000, width: 8000, height: 1000 })
+  })
+
+  it('reads all crops once in the selected language without shifting results past a blank crop', async () => {
+    const { draw, contexts } = mockImage()
+    const { requests } = mockNativeHost(() => ({ type: 'result', value: ['One', ' ', 'Three'] }))
+    const candidates = [0, 1, 2].map(i => ({
+      ...candidate, id: String(i), cropBounds: { x: i * 50, y: 0, width: 50, height: 50 },
+    }))
+    const result = await recognizeAppleRegions(new File([], 'bubbles.png'), candidates, vi.fn(), new AbortController().signal, 'ja')
+    expect(result.map(r => [r.id, r.sourceText])).toEqual([['0', 'One'], ['2', 'Three']])
+    expect(requests).toMatchObject([{ operation: 'ocr', sourceLanguage: 'ja' }])
+    expect(draw).toHaveBeenCalledOnce()
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 200, 100)
+    expect(contexts[0].filter).toBe('none')
+  })
+
   it('translates lines from one full-image Vision request without starting a detector worker', async () => {
-    mockImage()
+    const { draw, contexts } = mockImage()
     const worker = vi.fn()
     vi.stubGlobal('Worker', worker)
     vi.stubGlobal('LanguageDetector', undefined)
@@ -125,9 +175,33 @@ describe('macOS Vision OCR', () => {
         signal: new AbortController().signal, onProgress: vi.fn(), waitForTranslationStart: vi.fn(),
       })
       expect(worker).not.toHaveBeenCalled()
+      expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 200, 100)
+      expect(contexts[0].filter).toBe('none')
       expect(requests.map(request => request.operation)).toEqual(['ping', 'ocr-layout'])
       expect(result.regions).toMatchObject([{ kind: 'free-text', translatedText: '안녕하세요',
         bounds: { x: 0, y: 50, width: 150, height: 25 } }])
+    } finally {
+      runner.dispose()
+    }
+  })
+
+  it('keeps the chosen Chinese script for batch OCR but uses zh for translation', async () => {
+    mockImage()
+    const { requests } = mockNativeHost(request => ({
+      type: 'result', value: request.operation === 'ping' ? 'ocr-language' : [
+        { text: '入口', confidence: 1, x: 0, y: 0, width: 0.5, height: 0.5, rotation: 0 },
+      ],
+    }))
+    const create = vi.fn(async () => ({ translate: async () => '입구', destroy: vi.fn() }))
+    vi.stubGlobal('Translator', { availability: async () => 'available', create })
+    const runner = new ImageTranslationRunner('chrome', 'low-latency', 'apple-vision', false, 'zh-Hans')
+    try {
+      const result = await runner.translate(new File([], 'sign.png'), 'sign', {
+        signal: new AbortController().signal, onProgress: vi.fn(), waitForTranslationStart: vi.fn(),
+      })
+      expect(requests[1]).toMatchObject({ operation: 'ocr-layout', sourceLanguage: 'zh-Hans' })
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ sourceLanguage: 'zh', targetLanguage: 'ko' }))
+      expect(result.regions[0].translatedText).toBe('입구')
     } finally {
       runner.dispose()
     }
@@ -184,7 +258,7 @@ describe('macOS Vision OCR', () => {
   })
 
   it('combines native OCR with Chrome translation in the batch runner', async () => {
-    mockImage()
+    const { draw } = mockImage()
     vi.stubGlobal('LanguageDetector', undefined)
     const translate = vi.fn(async () => '안녕하세요')
     vi.stubGlobal('Translator', {
@@ -213,6 +287,7 @@ describe('macOS Vision OCR', () => {
       })
       expect(messages[0]).toMatchObject({ type: 'analyze-image', ocrEngine: 'apple-vision', useBubbleRegions: true })
       expect(requests.map(({ operation }) => operation)).toEqual(['ping', 'ocr'])
+      expect(draw).toHaveBeenCalledWith(expect.anything(), 0, 0, 200, 100)
       expect(translate).toHaveBeenCalledWith('Hello', expect.any(Object))
       expect(result.regions[0]).toMatchObject({ id: candidate.id, bounds: candidate.bounds, sourceText: 'Hello', translatedText: '안녕하세요' })
     } finally {
@@ -228,9 +303,10 @@ describe('manual region text extraction', () => {
       type: 'result', value: request.operation === 'ping' ? 'websee-translation-v3' : [' First line\nSecond line '],
     }))
     const result = await extractRegionText(new File([], 'page.png'), { x: 9.5, y: 60, width: 40, height: 70 },
-      'apple-vision', new AbortController().signal)
+      'apple-vision', new AbortController().signal, vi.fn())
     expect(result).toBe('First line\nSecond line')
     expect(draw).toHaveBeenNthCalledWith(1, expect.anything(), 9, 60, 41, 40, 0, 0, 41, 40)
+    expect(draw).toHaveBeenNthCalledWith(2, expect.anything(), 0, 0, 41, 40)
     expect(requests.map(request => request.operation)).toEqual(['ping', 'ocr'])
     expect(requests[1].ocr).toMatchObject({ crops: [{ x: 0, y: 0, width: 1, height: 1 }] })
     expect(closeCrop).toHaveBeenCalledOnce()

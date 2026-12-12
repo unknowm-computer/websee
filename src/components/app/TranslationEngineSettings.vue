@@ -2,12 +2,13 @@
 import { computed, nextTick, ref, watch } from "vue";
 
 import { useAppleTranslationConnection } from "@/composables/useAppleTranslationConnection";
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from "@/types/translationEngine";
+import type { AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage } from "@/types/translationEngine";
 
 interface Props {
   engine: TranslationEngineId;
   appleModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  visionOcrLanguage: VisionOcrLanguage;
   useBubbleRegions: boolean;
 }
 
@@ -17,6 +18,7 @@ const { extensionId, state, message, checkConnection } = useAppleTranslationConn
   () => props.appleModel,
   () => props.ocrEngine,
   () => props.useBubbleRegions,
+  () => props.visionOcrLanguage,
 );
 const installCommand = extensionId ? `sh native/macos/install.sh ${extensionId}` : undefined;
 const copyMessage = ref("");

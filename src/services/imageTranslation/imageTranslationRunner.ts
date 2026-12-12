@@ -6,7 +6,9 @@ import {
 import { createTranslationEngine, type TranslationEngine } from '@/services/imageTranslation/translationEngine'
 import { startImageAnalysis } from './startImageAnalysis'
 import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import type {
+  AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage,
+} from '@/types/translationEngine'
 import type {
   ImageTranslationProgress,
   ImageTranslationResult,
@@ -36,19 +38,22 @@ function createAbortError(): DOMException {
 
 export class ImageTranslationRunner {
   readonly engine: TranslationEngine
+  readonly visionOcrLanguage: VisionOcrLanguage
 
   constructor(
     engine: TranslationEngineId = 'chrome',
     appleModel: AppleTranslationModel = 'low-latency',
     readonly ocrEngine: OcrEngineId = 'baberu',
     readonly useBubbleRegions: boolean = true,
+    visionOcrLanguage: VisionOcrLanguage = 'auto',
   ) {
-    this.engine = createTranslationEngine(engine, appleModel, useBubbleRegions)
+    this.visionOcrLanguage = ocrEngine === 'apple-vision' ? visionOcrLanguage : 'auto'
+    this.engine = createTranslationEngine(engine, appleModel, useBubbleRegions, this.visionOcrLanguage)
   }
 
   async assertReady(signal?: AbortSignal): Promise<void> {
     await this.engine.assertReady(signal)
-    if (this.ocrEngine === 'apple-vision') await checkAppleOcr(signal, !this.useBubbleRegions)
+    if (this.ocrEngine === 'apple-vision') await checkAppleOcr(signal, !this.useBubbleRegions, this.visionOcrLanguage)
   }
 
   private pendingAnalysis: PendingAnalysis | undefined
@@ -130,6 +135,7 @@ export class ImageTranslationRunner {
         requestId,
         file,
         ocrEngine: this.ocrEngine,
+        visionOcrLanguage: this.visionOcrLanguage,
         useBubbleRegions: this.useBubbleRegions,
       }
       startImageAnalysis(message, () => this.getWorker(), this.handleAnalysisMessage, controller.signal)
@@ -147,7 +153,9 @@ export class ImageTranslationRunner {
     try {
       const analysis = await this.analyze(file, options.onProgress, options.signal)
       const recognizedRegions = analysis.type === 'detection-result'
-        ? await recognizeAppleRegions(file, analysis.candidates, options.onProgress, options.signal)
+        ? await recognizeAppleRegions(
+          file, analysis.candidates, options.onProgress, options.signal, this.visionOcrLanguage,
+        )
         : analysis.regions
       if (!recognizedRegions.length) {
         const detector = await detectorPromise
@@ -163,7 +171,7 @@ export class ImageTranslationRunner {
 
       options.onProgress({
         phase: 'translating',
-        message: '원문 언어를 확인하는 중입니다.',
+        message: this.visionOcrLanguage === 'auto' ? '원문 언어를 확인하는 중입니다.' : '번역을 준비하는 중입니다.',
       })
       const detector = await detectorPromise
       detectorConsumed = true

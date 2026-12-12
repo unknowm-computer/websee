@@ -19,7 +19,7 @@ import ImageTranslationStatus from "@/components/viewer/ImageTranslationStatus.v
 import ImageTranslationToast from "@/components/viewer/ImageTranslationToast.vue";
 import ImageViewMenu from "@/components/viewer/ImageViewMenu.vue";
 import { useImageTranslation } from "@/composables/useImageTranslation";
-import { useRegionOcr } from "@/composables/useRegionOcr";
+import { useRegionOcr, type RegionOcrMode } from "@/composables/useRegionOcr";
 import { useViewerPages } from "@/composables/useViewerPages";
 import { isConvertibleImageName } from "@/services/imageConversion";
 import {
@@ -37,6 +37,7 @@ import type {
   AppleTranslationModel,
   OcrEngineId,
   TranslationEngineId,
+  VisionOcrLanguage,
 } from "@/types/translationEngine";
 import { formatBytes } from "@/utils/media";
 import {
@@ -63,6 +64,7 @@ interface Props {
   translationEngine: TranslationEngineId;
   appleTranslationModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  visionOcrLanguage: VisionOcrLanguage;
   useBubbleRegions: boolean;
   currentId: string;
   deleteSavedTranslation?: (item: MediaItem) => Promise<boolean>;
@@ -156,11 +158,13 @@ const {
   selectItem: selectTranslationItem,
   statusVisible: translationStatusVisible,
   start: startTranslation,
+  startRegion: startRegionTranslation,
   toggleOverlay: toggleTranslationOverlay,
 } = useImageTranslation({
   getEngine: () => props.translationEngine,
   getAppleModel: () => props.appleTranslationModel,
   getOcrEngine: () => props.ocrEngine,
+  getVisionOcrLanguage: () => props.visionOcrLanguage,
   getUseBubbleRegions: () => props.useBubbleRegions,
   deleteSavedResult: props.deleteSavedTranslation,
   initialOverlayVisible: readViewerTranslationOverlayPreference(localStorage),
@@ -259,14 +263,16 @@ const imageLayerStyle = computed<CSSProperties>(() => ({
 const hasTranslationResult = computed(
   () => translationResult.value?.itemId === props.currentId,
 );
+const translationBusy = computed(
+  () => translationProcessing.value || translationProgress.value.phase === "awaiting-translation",
+);
 const translationMenuDisabled = computed(
   () =>
     !currentItem.value ||
     imageFailed.value ||
     props.translationDisabled ||
     translationDeleting.value ||
-    translationProcessing.value ||
-    translationProgress.value.phase === "awaiting-translation" ||
+    translationBusy.value ||
     regionOcr.value.phase === "selecting" ||
     regionOcr.value.phase === "recognizing",
 );
@@ -280,7 +286,7 @@ const imageEnhancementButtonLabel = computed(() => {
   return imageEnhancementEnabled.value ? "화질 개선 끄기" : "화질 개선 켜기";
 });
 
-function beginRegionSelection(): void {
+function beginRegionSelection(mode: RegionOcrMode): void {
   if (
     !pageElement.value ||
     !naturalWidth.value ||
@@ -290,12 +296,24 @@ function beginRegionSelection(): void {
     return;
   dismissTranslationNotice();
   dismissTranslationStatus();
-  selectRegion();
+  selectRegion(mode);
 }
 
-function extractSelection(bounds: ImageBounds): void {
-  if (currentItem.value)
-    void recognizeRegion(currentItem.value.file, bounds, props.ocrEngine);
+function submitRegionSelection(bounds: ImageBounds): void {
+  const item = currentItem.value;
+  if (!item || regionOcr.value.phase !== "selecting") return;
+  if (regionOcr.value.mode === "extract") {
+    void recognizeRegion(
+      item.file, bounds, props.ocrEngine, props.visionOcrLanguage,
+    );
+    return;
+  }
+  closeRegionOcr();
+  void startRegionTranslation(item, {
+    bounds,
+    imageWidth: naturalWidth.value,
+    imageHeight: naturalHeight.value,
+  });
 }
 
 function closeRegionOcr(): void {
@@ -815,6 +833,7 @@ function syncSlideshowTimer(): void {
     !props.slideshowPreference.enabled ||
     !slideshowActive.value ||
     regionOcrActive.value ||
+    translationBusy.value ||
     props.suspended
   )
     return;
@@ -828,6 +847,7 @@ watch(
   [
     slideshowActive,
     regionOcrActive,
+    translationBusy,
     () => props.suspended,
     () => props.slideshowPreference.enabled,
     () => props.slideshowPreference.intervalSeconds,
@@ -965,9 +985,10 @@ onBeforeUnmount(() => {
         :has-result="hasTranslationResult"
         :has-saved-result="hasSavedTranslation"
         :use-bubble-regions="useBubbleRegions"
-        :extract-disabled="!naturalWidth || !naturalHeight || imageRefreshing"
+        :selection-disabled="!naturalWidth || !naturalHeight || imageRefreshing"
         @translate="translateCurrentImage"
-        @extract="beginRegionSelection"
+        @translate-region="beginRegionSelection('translate')"
+        @extract="beginRegionSelection('extract')"
         @delete="deleteCurrentTranslation"
       />
       <span class="image-viewer__separator" />
@@ -1084,19 +1105,20 @@ onBeforeUnmount(() => {
       </div>
       <ImageOcrSelection
         v-if="regionOcr.phase === 'selecting' && pageElement"
+        :mode="regionOcr.mode"
         :page-element="pageElement"
         :page-left="pageLeft"
         :page-width="pageWidth"
         :image-width="naturalWidth"
         :image-height="naturalHeight"
         :rotation="rotation"
-        @select="extractSelection"
+        @select="submitRegionSelection"
         @cancel="closeRegionOcr"
       />
       <ImageOcrResult
         v-if="regionOcr.phase !== 'idle' && regionOcr.phase !== 'selecting'"
         :state="regionOcr"
-        @reselect="beginRegionSelection"
+        @reselect="beginRegionSelection('extract')"
         @close="closeRegionOcr"
       />
       <ImageTranslationStatus

@@ -5,7 +5,7 @@ import {
   getAppleTranslationExtensionId,
 } from '@/services/imageTranslation/appleTranslator'
 import { checkAppleOcr } from '@/services/imageTranslation/appleOcr'
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import type { AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage } from '@/types/translationEngine'
 
 type ConnectionState = 'idle' | 'checking' | 'connected' | 'error'
 
@@ -14,6 +14,7 @@ export function useAppleTranslationConnection(
   getAppleModel: () => AppleTranslationModel,
   getOcrEngine: () => OcrEngineId,
   getUseBubbleRegions: () => boolean,
+  getVisionOcrLanguage: () => VisionOcrLanguage,
 ) {
   const extensionId = getAppleTranslationExtensionId()
   const state = ref<ConnectionState>('idle')
@@ -35,7 +36,9 @@ export function useAppleTranslationConnection(
     message.value = ''
     try {
       if (getEngine() === 'apple') await checkAppleTranslation(request.signal, getAppleModel())
-      if (getOcrEngine() === 'apple-vision') await checkAppleOcr(request.signal, !getUseBubbleRegions())
+      if (getOcrEngine() === 'apple-vision') {
+        await checkAppleOcr(request.signal, !getUseBubbleRegions(), getVisionOcrLanguage())
+      }
       if (request.signal.aborted) return
       state.value = 'connected'
       message.value = getEngine() === 'apple'
@@ -56,7 +59,7 @@ export function useAppleTranslationConnection(
     if (!document.hidden && state.value === 'error') void checkConnection()
   }
 
-  watch([getEngine, getAppleModel, getOcrEngine, getUseBubbleRegions], () => {
+  watch([getEngine, getAppleModel, getOcrEngine, getUseBubbleRegions, getVisionOcrLanguage], () => {
     reset()
     if (getEngine() === 'apple' || getOcrEngine() === 'apple-vision') void checkConnection()
   }, { immediate: true })

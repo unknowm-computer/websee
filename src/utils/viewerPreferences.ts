@@ -1,4 +1,4 @@
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import type { AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage } from '@/types/translationEngine'
 import { clampScale } from '@/utils/viewerGeometry'
 
 export type ViewerZoomMode = 'fit' | 'width' | 'actual' | 'custom'
@@ -29,6 +29,7 @@ const TRANSLATION_ENABLED_STORAGE_KEY = 'websee-translation-enabled'
 const TRANSLATION_ENGINE_STORAGE_KEY = 'websee-translation-engine'
 const APPLE_TRANSLATION_MODEL_STORAGE_KEY = 'websee-apple-translation-model'
 const OCR_ENGINE_STORAGE_KEY = 'websee-ocr-engine'
+const VISION_OCR_LANGUAGE_STORAGE_KEY = 'websee-vision-ocr-language'
 const SLIDESHOW_STORAGE_KEY = 'websee-viewer-slideshow'
 const DEFAULT_SLIDESHOW_PREFERENCE: ViewerSlideshowPreference = {
   enabled: false,
@@ -118,6 +119,20 @@ export function readOcrEnginePreference(storage: ReadableStorage, allowNativeEng
 
 export function writeOcrEnginePreference(storage: WritableStorage, engine: OcrEngineId): void {
   storage.setItem(OCR_ENGINE_STORAGE_KEY, engine)
+}
+
+export function isVisionOcrLanguage(value: string | null): value is VisionOcrLanguage {
+  return value === 'auto' || value === 'ja' || value === 'en'
+    || value === 'zh-Hans' || value === 'zh-Hant' || value === 'ko'
+}
+
+export function readVisionOcrLanguagePreference(storage: ReadableStorage): VisionOcrLanguage {
+  const value = storage.getItem(VISION_OCR_LANGUAGE_STORAGE_KEY)
+  return isVisionOcrLanguage(value) ? value : 'auto'
+}
+
+export function writeVisionOcrLanguagePreference(storage: WritableStorage, language: VisionOcrLanguage): void {
+  storage.setItem(VISION_OCR_LANGUAGE_STORAGE_KEY, language)
 }
 
 export function writeTranslationEnabledPreference(

@@ -2,7 +2,7 @@ import { checkAppleOcr, recognizeAppleText } from './appleOcr'
 import type {
   ImageBounds, ImageTranslationProgress, ImageTranslationWorkerResponse, RecognizeSelectionRequest,
 } from '@/types/imageTranslation'
-import type { OcrEngineId } from '@/types/translationEngine'
+import type { OcrEngineId, VisionOcrLanguage } from '@/types/translationEngine'
 
 type ReportProgress = (progress: ImageTranslationProgress) => void
 
@@ -89,17 +89,18 @@ function cacheIdleWorker(worker: Worker): void {
 export async function extractRegionText(
   file: File, bounds: ImageBounds, ocrEngine: OcrEngineId, signal: AbortSignal,
   onProgress: ReportProgress = () => undefined,
+  visionOcrLanguage: VisionOcrLanguage = 'auto',
 ): Promise<string> {
   signal.throwIfAborted()
   onProgress({ phase: 'preparing', message: '선택한 이미지 영역을 준비하는 중입니다.' })
-  if (ocrEngine === 'apple-vision') await checkAppleOcr(signal)
+  if (ocrEngine === 'apple-vision') await checkAppleOcr(signal, false, visionOcrLanguage)
   signal.throwIfAborted()
   const bitmap = await cropSelection(file, bounds, signal)
   try {
     signal.throwIfAborted()
     if (ocrEngine === 'apple-vision') {
       const crop = { x: 0, y: 0, width: bitmap.width, height: bitmap.height }
-      const [text] = await recognizeAppleText(bitmap, [crop], onProgress, signal)
+      const [text] = await recognizeAppleText(bitmap, [crop], onProgress, signal, visionOcrLanguage)
       return text
     }
     return await recognizeBaberuSelection(bitmap, signal, onProgress)

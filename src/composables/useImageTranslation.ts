@@ -7,12 +7,16 @@ import {
   type SupportedSourceLanguage,
 } from '@/services/imageTranslation/chromeTranslator'
 import { createTranslationEngine } from '@/services/imageTranslation/translationEngine'
+import { mergeRegionTranslation } from '@/services/imageTranslation/mergeRegionTranslation'
 import { startImageAnalysis } from '@/services/imageTranslation/startImageAnalysis'
 import { checkAppleOcr, recognizeAppleRegions } from '@/services/imageTranslation/appleOcr'
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from '@/types/translationEngine'
+import type {
+  AppleTranslationModel, OcrEngineId, TranslationEngineId, VisionOcrLanguage,
+} from '@/types/translationEngine'
 import type {
   ImageTranslationProgress,
   ImageTranslationResult,
+  ImageTranslationSelection,
   ImageTranslationWorkerRequest,
   ImageTranslationWorkerResponse,
   RecognizedTextRegion,
@@ -26,6 +30,11 @@ const NOTICE_DURATION_MS = 4500
 interface CachedTranslation {
   result: ImageTranslationResult
   saved: boolean
+}
+
+interface TranslationRequest {
+  bubbleRegionsOverride?: boolean
+  selection?: ImageTranslationSelection
 }
 
 interface PendingTranslation {
@@ -43,6 +52,7 @@ interface UseImageTranslationOptions {
   getEngine?: () => TranslationEngineId
   getAppleModel?: () => AppleTranslationModel
   getOcrEngine?: () => OcrEngineId
+  getVisionOcrLanguage?: () => VisionOcrLanguage
   getUseBubbleRegions?: () => boolean
   deleteSavedResult?: (item: MediaItem) => Promise<boolean>
   initialOverlayVisible?: boolean
@@ -72,7 +82,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
   let requestSequence = 0
   let restoreSequence = 0
   let startSequence = 0
-  let lastBubbleRegionsOverride: boolean | undefined
+  let lastRequest: TranslationRequest = {}
   let activeRequestId: number | undefined
   let activeRequestItem: MediaItem | undefined
   let activeRequestPersistsResult = false
@@ -83,6 +93,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
   let overlayPreferredVisible = options.initialOverlayVisible ?? true
   let engine = createTranslationEngine(options.getEngine?.() ?? 'chrome', options.getAppleModel?.())
   let ocrEngine: OcrEngineId = 'baberu'
+  let visionOcrLanguage: VisionOcrLanguage = 'auto'
 
   const processing = computed(() =>
     progress.value.phase === 'preparing'
@@ -191,7 +202,8 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     releaseLanguageDetector()
     pendingTranslation = undefined
     finishRequest()
-    overlayVisible.value = false
+    if (lastRequest.selection) syncOverlayVisibility()
+    else overlayVisible.value = false
     statusVisible.value = true
     progress.value = { phase: 'error', message }
     scheduleWorkerTermination()
@@ -209,11 +221,21 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       )
       if (pending.requestId !== activeRequestId || currentItemId !== pending.itemId) return
 
-      const nextResult: ImageTranslationResult = {
+      const translated: ImageTranslationResult = {
         itemId: pending.itemId,
         imageWidth: pending.imageWidth,
         imageHeight: pending.imageHeight,
         regions,
+      }
+      const nextResult = lastRequest.selection
+        ? mergeRegionTranslation(result.value, translated)
+        : translated
+      let message = regions.length
+        ? `${regions.length}개 영역의 번역을 마쳤습니다.`
+        : '인식 가능한 텍스트를 찾지 못했습니다.'
+      if (lastRequest.selection) {
+        message = '선택한 영역의 번역을 마쳤습니다.'
+        if (!overlayPreferredVisible) message += ' T를 눌러 번역문을 표시하세요.'
       }
       const entry = cacheResult(nextResult)
       currentResult.value = entry
@@ -221,9 +243,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       statusVisible.value = false
       progress.value = {
         phase: 'complete',
-        message: regions.length
-          ? `${regions.length}개 영역의 번역을 마쳤습니다.`
-          : '인식 가능한 텍스트를 찾지 못했습니다.',
+        message,
         completed: regions.length,
         total: regions.length,
       }
@@ -276,14 +296,19 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       const regions = message.type === 'detection-result'
         ? await recognizeAppleRegions(requestItem.file, message.candidates, (nextProgress) => {
           if (message.requestId === activeRequestId) progress.value = nextProgress
-        }, controller.signal)
+        }, controller.signal, visionOcrLanguage)
         : message.regions
       if (message.requestId !== activeRequestId || !currentItemId) return
       if (!regions.length) {
+        if (lastRequest.selection) {
+          cancel()
+          showNotice('선택한 영역에서 글자를 찾지 못했습니다.')
+          return
+        }
         const detector = await languageDetectorPromise
         destroyLanguageDetector(detector)
-        languageDetectorPromise = undefined
         if (message.requestId !== activeRequestId || !currentItemId) return
+        languageDetectorPromise = undefined
         pendingTranslation = {
           requestId: message.requestId,
           item: requestItem,
@@ -300,14 +325,14 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
 
       progress.value = {
         phase: 'translating',
-        message: '원문 언어를 확인하는 중입니다.',
+        message: visionOcrLanguage === 'auto' ? '원문 언어를 확인하는 중입니다.' : '번역을 준비하는 중입니다.',
       }
       const detector = await languageDetectorPromise
-      languageDetectorPromise = undefined
       if (message.requestId !== activeRequestId || !currentItemId) {
         destroyLanguageDetector(detector)
         return
       }
+      languageDetectorPromise = undefined
       const sourceLanguage = await engine.detectSourceLanguage(
         regions,
         detector,
@@ -316,6 +341,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       if (message.requestId !== activeRequestId || !currentItemId) return
 
       const availability = await engine.getAvailability(sourceLanguage, translationController?.signal)
+      if (message.requestId !== activeRequestId || !currentItemId) return
       if (isTranslationUnavailable(availability)) {
         throw new Error(engine.unavailableMessage)
       }
@@ -344,7 +370,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       if (message.requestId !== activeRequestId) return
-      fail(error instanceof Error ? error.message : '원문 언어를 확인하지 못했습니다.')
+      fail(error instanceof Error ? error.message : '번역을 준비하지 못했습니다.')
     }
   }
 
@@ -405,11 +431,12 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
   }
 
-  function applySavedResult(savedResult: ImageTranslationResult): void {
+  function applySavedResult(savedResult: ImageTranslationResult, forMerge = false): void {
     const entry = cacheResult(savedResult)
     entry.saved = true
     currentResult.value = entry
     syncOverlayVisibility(savedResult)
+    if (forMerge) return
     statusVisible.value = false
     progress.value = {
       phase: 'complete',
@@ -458,7 +485,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       },
       translationController.signal,
     )
-    overlayVisible.value = false
+    if (!lastRequest.selection) overlayVisible.value = false
     statusVisible.value = true
     progress.value = {
       phase: 'preparing',
@@ -469,17 +496,32 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
       requestId,
       file: item.file,
       ocrEngine,
+      visionOcrLanguage,
       useBubbleRegions,
     }
-    startImageAnalysis(message, getWorker, handleAnalysisMessage, translationController.signal)
+    startImageAnalysis(message, getWorker, handleAnalysisMessage, translationController.signal, lastRequest.selection)
   }
 
-  async function start(item: MediaItem, bubbleRegionsOverride?: boolean): Promise<void> {
+  function start(item: MediaItem, bubbleRegionsOverride?: boolean): Promise<void> {
+    return beginTranslation(item, { bubbleRegionsOverride })
+  }
+
+  function startRegion(item: MediaItem, selection: ImageTranslationSelection): Promise<void> {
+    return beginTranslation(item, { selection })
+  }
+
+  async function beginTranslation(item: MediaItem, request: TranslationRequest): Promise<void> {
     cancel()
     dismissNotice()
     currentItemId = item.id
-    lastBubbleRegionsOverride = bubbleRegionsOverride
+    lastRequest = request
+    const { bubbleRegionsOverride, selection } = request
     const useBubbleRegions = bubbleRegionsOverride ?? options.getUseBubbleRegions?.() ?? true
+    ocrEngine = options.getOcrEngine?.() ?? 'baberu'
+    visionOcrLanguage = ocrEngine === 'apple-vision' ? options.getVisionOcrLanguage?.() ?? 'auto' : 'auto'
+    engine = createTranslationEngine(
+      options.getEngine?.() ?? 'chrome', options.getAppleModel?.(), useBubbleRegions, visionOcrLanguage,
+    )
 
     const sequence = ++startSequence
     statusVisible.value = true
@@ -498,24 +540,30 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     }
     if (sequence !== startSequence || currentItemId !== item.id) return
 
-    if (bubbleRegionsOverride === undefined && result.value?.itemId !== item.id && options.loadSavedResult) {
+    const hasCurrentResult = result.value?.itemId === item.id
+    const checkBeforeMerge = selection && persistResult && !hasSavedResult.value
+    if (bubbleRegionsOverride === undefined && (!hasCurrentResult || checkBeforeMerge) && options.loadSavedResult) {
       try {
         const savedResult = await options.loadSavedResult(item)
         if (sequence !== startSequence || currentItemId !== item.id) return
-        if (savedResult) {
-          applySavedResult(savedResult)
-          return
+        if (savedResult && hasCurrentResult) {
+          // 폴더 권한을 뒤늦게 받아 별도의 저장본을 발견하면 두 결과를 모두 보호한다.
+          if (!hasSavedResult.value) persistResult = false
+        } else if (savedResult) {
+          applySavedResult(savedResult, Boolean(selection))
+          if (!selection) return
         }
       } catch {
-        // 기존 결과 조회 실패는 새 번역을 막지 않습니다.
+        if (sequence !== startSequence || currentItemId !== item.id) return
+        // 읽지 못한 기존 번역 파일을 일부 영역만으로 덮어쓰지 않는다.
+        if (selection) persistResult = false
       }
     }
 
-    engine = createTranslationEngine(options.getEngine?.() ?? 'chrome', options.getAppleModel?.(), useBubbleRegions)
-    ocrEngine = options.getOcrEngine?.() ?? 'baberu'
     try {
       await engine.assertReady()
-      if (ocrEngine === 'apple-vision') await checkAppleOcr(undefined, !useBubbleRegions)
+      if (sequence !== startSequence || currentItemId !== item.id) return
+      if (!selection && ocrEngine === 'apple-vision') await checkAppleOcr(undefined, !useBubbleRegions, visionOcrLanguage)
     } catch (error) {
       if (sequence !== startSequence || currentItemId !== item.id) return
       statusVisible.value = true
@@ -532,7 +580,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
 
   async function retry(item: MediaItem): Promise<void> {
     if (item.id === currentItemId && progress.value.phase === 'error') {
-      await start(item, lastBubbleRegionsOverride)
+      await beginTranslation(item, lastRequest)
     }
   }
 
@@ -599,6 +647,7 @@ export function useImageTranslation(options: UseImageTranslationOptions = {}) {
     retry,
     selectItem,
     start,
+    startRegion,
     statusVisible,
     toggleOverlay,
   }

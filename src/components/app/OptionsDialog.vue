@@ -17,9 +17,15 @@ import type {
   MediaListColumnVisibility,
   MediaSortKey,
 } from "@/types/media";
-import type { AppleTranslationModel, OcrEngineId, TranslationEngineId } from "@/types/translationEngine";
+import type {
+  AppleTranslationModel,
+  OcrEngineId,
+  TranslationEngineId,
+  VisionOcrLanguage,
+} from "@/types/translationEngine";
 import { formatBytes } from "@/utils/media";
 import {
+  isVisionOcrLanguage,
   VIEWER_SLIDESHOW_INTERVAL_OPTIONS,
   type ViewerSlideshowPreference,
 } from "@/utils/viewerPreferences";
@@ -35,6 +41,7 @@ interface Props {
   translationEngine: TranslationEngineId;
   appleTranslationModel: AppleTranslationModel;
   ocrEngine: OcrEngineId;
+  visionOcrLanguage: VisionOcrLanguage;
   useBubbleRegions: boolean;
   translationBusy: boolean;
   macosPlatform: boolean;
@@ -61,6 +68,7 @@ const emit = defineEmits<{
   (event: "update-translation-engine", engine: TranslationEngineId): void;
   (event: "update-apple-translation-model", model: AppleTranslationModel): void;
   (event: "update-ocr-engine", engine: OcrEngineId): void;
+  (event: "update-vision-ocr-language", language: VisionOcrLanguage): void;
   (event: "update-use-bubble-regions", enabled: boolean): void;
 }>();
 
@@ -73,6 +81,15 @@ const fileListColumnOptions: ReadonlyArray<{
   { key: "resolution", label: "해상도" },
   { key: "modified", label: "수정일" },
 ];
+
+const visionOcrLanguages: Record<VisionOcrLanguage, string> = {
+  auto: "자동 감지",
+  ja: "일본어",
+  en: "영어",
+  "zh-Hans": "중국어 간체",
+  "zh-Hant": "중국어 번체",
+  ko: "한국어",
+};
 
 const cachedData = ref<CachedTranslationModelData>({ bytes: 0, count: 0 });
 const modelLoading = ref(true);
@@ -157,6 +174,13 @@ function setOcrEngine(event: Event): void {
   if (!(select instanceof HTMLSelectElement)) return;
   if (select.value === "baberu" || select.value === "apple-vision") {
     emit("update-ocr-engine", select.value);
+  }
+}
+
+function setVisionOcrLanguage(event: Event): void {
+  const select = event.currentTarget;
+  if (select instanceof HTMLSelectElement && isVisionOcrLanguage(select.value)) {
+    emit("update-vision-ocr-language", select.value);
   }
 }
 
@@ -365,12 +389,31 @@ onMounted(() => {
               <option value="apple-intelligence">Apple Intelligence</option>
             </select>
           </label>
+          <template v-if="translationEnabled && macosPlatform && ocrEngine === 'apple-vision'">
+            <label class="options-dialog__select-setting">
+              <span>원문 언어</span>
+              <select
+                :value="visionOcrLanguage"
+                :disabled="translationBusy"
+                aria-describedby="vision-ocr-language-description"
+                @change="setVisionOcrLanguage"
+              >
+                <option v-for="(label, value) in visionOcrLanguages" :key="value" :value="value">
+                  {{ label }}
+                </option>
+              </select>
+            </label>
+            <span id="vision-ocr-language-description" class="options-dialog__feature-description">
+              원문 언어는 글자 인식과 번역에 함께 적용됩니다. 번역문은 한국어로 표시하고, 한국어 원문은 그대로 보여줍니다.
+            </span>
+          </template>
         </div>
         <TranslationEngineSettings
           v-if="translationEnabled && macosPlatform"
           :engine="translationEngine"
           :apple-model="appleTranslationModel"
           :ocr-engine="ocrEngine"
+          :vision-ocr-language="visionOcrLanguage"
           :use-bubble-regions="useBubbleRegions"
         />
         <p
@@ -503,8 +546,9 @@ onMounted(() => {
     }
   }
 
-  &__feature-toggle {
+  &__feature-description {
     grid-column: 1 / -1;
+    word-break: keep-all;
   }
 
   &__browser-settings {

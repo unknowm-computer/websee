@@ -4,7 +4,7 @@ import ViewerToolbarMenu from "@/components/viewer/ViewerToolbarMenu.vue";
 
 interface Props {
   disabled: boolean;
-  extractDisabled: boolean;
+  selectionDisabled: boolean;
   title: string;
   hasResult: boolean;
   hasSavedResult: boolean;
@@ -14,6 +14,7 @@ interface Props {
 defineProps<Props>();
 const emit = defineEmits<{
   (event: "translate", bubbleRegionsOverride?: boolean): void;
+  (event: "translate-region"): void;
   (event: "extract"): void;
   (event: "delete"): void;
 }>();
@@ -39,7 +40,17 @@ const emit = defineEmits<{
         type="button"
         role="menuitem"
         tabindex="-1"
-        :disabled="extractDisabled"
+        :disabled="selectionDisabled"
+        @click="close($event); emit('translate-region')"
+      >
+        <SvgIcon name="activity-zone" :size="18" />
+        영역 지정 번역
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        tabindex="-1"
+        :disabled="selectionDisabled"
         @click="close($event); emit('extract')"
       >
         <SvgIcon name="crop" :size="18" />

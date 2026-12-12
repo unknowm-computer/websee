@@ -103,13 +103,16 @@ private func handle(_ request: Request) async throws {
     switch request.operation {
     case "ping":
         // 기존 확장은 기본 ping 응답으로 v3 문자열을 기대합니다.
-        let value = request.capability == "ocr-layout" ? "ocr-layout" : "websee-translation-v3"
+        let value: String
+        switch request.capability {
+        case "ocr-layout": value = "ocr-layout"
+        case "ocr-language": value = "ocr-language"
+        default: value = "websee-translation-v3"
+        }
         try send(["type": "result", "value": value])
     case "ocr-layout":
         guard let image = request.image else { throw HostError.invalidRequest }
-        let lines = try await Task.detached(priority: .userInitiated) {
-            try recognizeVisionLines(image)
-        }.value
+        let lines = try await recognizeVisionLines(image, sourceLanguage: request.sourceLanguage)
         let regions: [[String: Any]] = lines.map { line in
             ["text": line.text, "confidence": line.confidence,
              "x": line.bounds.minX, "y": line.bounds.minY,
@@ -118,12 +121,9 @@ private func handle(_ request: Request) async throws {
         try send(["type": "result", "value": regions])
     case "ocr":
         guard let input = request.ocr else { throw HostError.invalidRequest }
-        // Vision의 동기 추론은 메인 실행 흐름을 막지 않도록 별도 작업에서 수행합니다.
-        let texts = try await Task.detached(priority: .userInitiated) {
-            try recognizeVisionText(input) { completed, total in
-                try send(["type": "progress", "completed": completed, "total": total])
-            }
-        }.value
+        let texts = try await recognizeVisionText(input, sourceLanguage: request.sourceLanguage) { completed, total in
+            try send(["type": "progress", "completed": completed, "total": total])
+        }
         try send(["type": "result", "value": texts])
     case "detect":
         guard let text = request.text, !text.isEmpty, text.count <= 4000 else { throw HostError.invalidRequest }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, type CSSProperties } from "vue";
 
+import type { RegionOcrMode } from "@/composables/useRegionOcr";
 import type { ImageBounds } from "@/types/imageTranslation";
 import {
   getOcrSelectionBounds,
@@ -9,6 +10,7 @@ import {
 import type { ViewerPoint } from "@/utils/viewerGeometry";
 
 interface Props {
+  mode?: RegionOcrMode;
   pageElement: HTMLElement;
   pageLeft: number;
   pageWidth: number;
@@ -17,13 +19,14 @@ interface Props {
   rotation: number;
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), { mode: "extract" });
 const emit = defineEmits<{
   (event: "select", bounds: ImageBounds): void;
   (event: "cancel"): void;
 }>();
 
 const surface = ref<HTMLElement>();
+const actionLabel = computed(() => props.mode === "translate" ? "번역" : "추출");
 const hintId = useId();
 const anchor = ref<ViewerPoint>();
 const cursor = ref<ViewerPoint>();
@@ -176,7 +179,7 @@ onMounted(() => surface.value?.focus({ preventScroll: true }));
     ref="surface"
     class="image-ocr-selection"
     role="group"
-    aria-label="텍스트 추출 영역 선택"
+    :aria-label="mode === 'translate' ? '번역 영역 선택' : '텍스트 추출 영역 선택'"
     :aria-describedby="hintId"
     tabindex="0"
     @pointerdown.stop.prevent="startDrag"
@@ -203,14 +206,15 @@ onMounted(() => surface.value?.focus({ preventScroll: true }));
       <span :id="hintId">
         <template v-if="usingKeyboard">
           방향키로 {{ anchor ? "끝점" : "시작점" }} 이동 · Enter로
-          {{ anchor ? "추출" : "시작점 지정" }}
+          {{ anchor ? actionLabel : "시작점 지정" }}
         </template>
-        <template v-else>추출할 영역을 드래그하세요.</template>
+        <template v-else>{{ actionLabel }}할 영역을 드래그하세요.</template>
         <span v-if="!usingKeyboard" class="visually-hidden"
           >키보드는 방향키로 이동하고 Enter로 두 모서리를 지정합니다.</span
         >
       </span>
       <button
+        v-if="mode === 'extract'"
         type="button"
         class="action-button"
         title="원본 이미지 전체에서 텍스트 추출"

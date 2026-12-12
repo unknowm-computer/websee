@@ -1,5 +1,6 @@
 import { requestAppleTranslation } from './appleTranslator'
 import type { ImageAnalysisResultResponse, ImageBounds, ImageTranslationProgress, RecognizedTextRegion, TextRegionCandidate } from '@/types/imageTranslation'
+import type { VisionOcrLanguage } from '@/types/translationEngine'
 
 // Base64와 JSON을 포함해 도우미의 24 MiB 요청 제한 안에 들어가도록 합니다.
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -10,7 +11,17 @@ function assertActive(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('글자 인식이 취소되었습니다.', 'AbortError')
 }
 
-export async function checkAppleOcr(signal?: AbortSignal, requireLayout = false): Promise<void> {
+export async function checkAppleOcr(
+  signal?: AbortSignal, requireLayout = false, language: VisionOcrLanguage = 'auto',
+): Promise<void> {
+  if (language !== 'auto') {
+    // 이전 도우미는 원문 언어를 무시하므로 영역·전체 인식을 모두 지원하는 버전인지 확인한다.
+    const capability = await requestAppleTranslation({ operation: 'ping', capability: 'ocr-language' }, signal)
+    if (capability !== 'ocr-language') {
+      throw new Error('원문 언어를 지정하려면 옵션 → OCR에서 macOS 도우미를 업데이트해주세요. 기존 도우미에서는 자동 감지를 사용할 수 있습니다.')
+    }
+    return
+  }
   if (requireLayout) {
     const capability = await requestAppleTranslation({ operation: 'ping', capability: 'ocr-layout' }, signal)
     if (capability !== 'ocr-layout') {
@@ -24,12 +35,15 @@ export async function checkAppleOcr(signal?: AbortSignal, requireLayout = false)
   }
 }
 
-async function encodeImage(source: File | ImageBitmap, signal: AbortSignal): Promise<{ image: string; width: number; height: number }> {
+async function encodeImage(
+  source: File | ImageBitmap, signal: AbortSignal,
+): Promise<{ image: string; width: number; height: number }> {
   assertActive(signal)
   const bitmap = source instanceof File ? await createImageBitmap(source) : source
   try {
     assertActive(signal)
     const { width, height } = bitmap
+    // 도우미의 크기 제한을 넘을 때만 축소하고, 좌표 변환에는 원본 크기를 사용한다.
     let scale = Math.min(1, MAX_IMAGE_EDGE / width, MAX_IMAGE_EDGE / height, Math.sqrt(MAX_IMAGE_PIXELS / (width * height)))
     let blob: Blob | undefined
     for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -63,13 +77,16 @@ export async function recognizeAppleText(
   crops: readonly ImageBounds[],
   onProgress: (progress: ImageTranslationProgress) => void,
   signal: AbortSignal,
+  language: VisionOcrLanguage = 'auto',
 ): Promise<string[]> {
   assertActive(signal)
   if (!crops.length) return []
-  onProgress({ phase: 'recognizing', message: 'macOS Vision으로 글자를 인식하는 중입니다.', completed: 0, total: crops.length })
+  const message = 'macOS Vision으로 글자를 인식하는 중입니다.'
+  onProgress({ phase: 'recognizing', message, completed: 0, total: crops.length })
   const { image, width, height } = await encodeImage(source, signal)
   const texts = await requestAppleTranslation({
     operation: 'ocr',
+    ...(language === 'auto' ? {} : { sourceLanguage: language }),
     ocr: {
       image,
       crops: crops.map((bounds) => ({
@@ -78,7 +95,7 @@ export async function recognizeAppleText(
       })),
     },
   }, signal, (completed, total) => onProgress({
-    phase: 'recognizing', message: `macOS Vision으로 글자를 인식하는 중입니다. (${completed}/${total})`, completed, total,
+    phase: 'recognizing', message: `${message} (${completed}/${total})`, completed, total,
   }))
   assertActive(signal)
   if (!Array.isArray(texts) || texts.length !== crops.length || !texts.every((text): text is string => typeof text === 'string')) {
@@ -92,8 +109,9 @@ export async function recognizeAppleRegions(
   candidates: readonly TextRegionCandidate[],
   onProgress: (progress: ImageTranslationProgress) => void,
   signal: AbortSignal,
+  language: VisionOcrLanguage = 'auto',
 ): Promise<RecognizedTextRegion[]> {
-  const texts = await recognizeAppleText(file, candidates.map(candidate => candidate.cropBounds), onProgress, signal)
+  const texts = await recognizeAppleText(file, candidates.map(candidate => candidate.cropBounds), onProgress, signal, language)
   return candidates.flatMap(({ id, kind, bounds, detectionScore }, index) => {
     const sourceText = texts[index]
     return sourceText ? [{ id, kind, bounds, detectionScore, sourceText }] : []
@@ -120,9 +138,13 @@ function isVisionLine(value: unknown): value is VisionLine {
 export async function recognizeAppleImage(
   file: File,
   signal: AbortSignal,
+  language: VisionOcrLanguage = 'auto',
 ): Promise<Pick<ImageAnalysisResultResponse, 'imageWidth' | 'imageHeight' | 'regions'>> {
   const { image, width, height } = await encodeImage(file, signal)
-  const lines = await requestAppleTranslation({ operation: 'ocr-layout', image }, signal)
+  const lines = await requestAppleTranslation({
+    operation: 'ocr-layout', image,
+    ...(language === 'auto' ? {} : { sourceLanguage: language }),
+  }, signal)
   assertActive(signal)
   if (!Array.isArray(lines) || !lines.every(isVisionLine)) {
     throw new Error('macOS Vision의 글자 위치를 읽지 못했습니다.')

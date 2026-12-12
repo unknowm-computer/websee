@@ -98,11 +98,13 @@ import {
   readTranslationEnabledPreference,
   readTranslationEnginePreference,
   readViewerSlideshowPreference,
+  readVisionOcrLanguagePreference,
   writeAppleTranslationModelPreference,
   writeOcrEnginePreference,
   writeTranslationEnabledPreference,
   writeTranslationEnginePreference,
   writeViewerSlideshowPreference,
+  writeVisionOcrLanguagePreference,
   type ViewerSlideshowPreference,
 } from "@/utils/viewerPreferences";
 
@@ -158,6 +160,7 @@ const appleTranslationModel = ref(
   readAppleTranslationModelPreference(localStorage),
 );
 const ocrEngine = ref(readOcrEnginePreference(localStorage, macosPlatform));
+const visionOcrLanguage = ref(readVisionOcrLanguagePreference(localStorage));
 const viewerOpen = ref(false);
 const playbackItem = ref<PlayableItem>();
 const playbackQueue = shallowRef<readonly PlayableItem[]>([]);
@@ -283,6 +286,7 @@ const {
   () => appleTranslationModel.value,
   () => ocrEngine.value,
   () => useBubbleRegions.value,
+  () => visionOcrLanguage.value,
 );
 const {
   endResize,
@@ -2568,6 +2572,7 @@ watch(appleTranslationModel, (value) =>
   writeAppleTranslationModelPreference(localStorage, value),
 );
 watch(ocrEngine, (value) => writeOcrEnginePreference(localStorage, value));
+watch(visionOcrLanguage, (value) => writeVisionOcrLanguagePreference(localStorage, value));
 watch(useBubbleRegions, (value) =>
   localStorage.setItem("websee-translation-use-bubble-regions", String(value)),
 );
@@ -2908,6 +2913,7 @@ onBeforeUnmount(() => {
       :apple-translation-model="appleTranslationModel"
       :translation-engine="translationEngine"
       :ocr-engine="ocrEngine"
+      :vision-ocr-language="visionOcrLanguage"
       :use-bubble-regions="useBubbleRegions"
       :translation-enabled="translationEnabled"
       @close="closeViewer"
@@ -2985,6 +2991,7 @@ onBeforeUnmount(() => {
       :macos-platform="macosPlatform"
       :apple-translation-model="appleTranslationModel"
       :ocr-engine="ocrEngine"
+      :vision-ocr-language="visionOcrLanguage"
       :use-bubble-regions="useBubbleRegions"
       @close="optionsOpen = false"
       @update-toolbar-labels="showToolbarLabels = $event"
@@ -2997,6 +3004,7 @@ onBeforeUnmount(() => {
       @update-translation-engine="translationEngine = $event"
       @update-apple-translation-model="appleTranslationModel = $event"
       @update-ocr-engine="ocrEngine = $event"
+      @update-vision-ocr-language="visionOcrLanguage = $event"
       @update-use-bubble-regions="useBubbleRegions = $event"
     />
     <BatchTranslationDialog

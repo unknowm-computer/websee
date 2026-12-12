@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from "vue";
 
+import activityZoneUrl from "@/images/icons/activity_zone.svg";
 import addUrl from "@/images/icons/add.svg";
 import arrowDownUrl from "@/images/icons/arrow_down.svg";
 import arrowLeftUrl from "@/images/icons/arrow_left.svg";
@@ -60,6 +61,7 @@ import zoomInUrl from "@/images/icons/zoom_in.svg";
 import zoomOutUrl from "@/images/icons/zoom_out.svg";
 
 const iconUrls = {
+  "activity-zone": activityZoneUrl,
   plus: addUrl,
   "arrow-down": arrowDownUrl,
   "arrow-left": arrowLeftUrl,

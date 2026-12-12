@@ -1,4 +1,4 @@
-import type { OcrEngineId } from './translationEngine'
+import type { OcrEngineId, VisionOcrLanguage } from './translationEngine'
 
 export type ImageTranslationPhase =
   | 'idle'
@@ -17,6 +17,13 @@ export interface ImageBounds {
   y: number
   width: number
   height: number
+}
+
+/** 원본 이미지 좌표로 지정한 번역 영역. 반쪽 보기에서도 전체 크기를 사용한다. */
+export interface ImageTranslationSelection {
+  imageWidth: number
+  imageHeight: number
+  bounds: ImageBounds
 }
 
 export interface RecognizedTextRegion {
@@ -60,6 +67,7 @@ export interface AnalyzeImageRequest {
   requestId: number
   file: File
   ocrEngine: OcrEngineId
+  visionOcrLanguage?: VisionOcrLanguage
   useBubbleRegions: boolean
 }
 
