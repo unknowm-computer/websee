@@ -9,7 +9,6 @@ import {
 } from "vue";
 
 import SvgIcon from "@/components/common/SvgIcon.vue";
-import TextLineNumbers from "@/components/viewer/TextLineNumbers.vue";
 import type { TextEditorActivityStatus } from "@/services/textEditorStatus";
 import {
   readTextFile,
@@ -47,7 +46,6 @@ const LINE_NUMBERS_STORAGE_KEY = "websee-text-viewer-line-numbers";
 const showLineNumbers = ref(localStorage.getItem(LINE_NUMBERS_STORAGE_KEY) === "true");
 const root = ref<HTMLElement>();
 const contentElement = ref<HTMLPreElement>();
-const searchMark = ref<HTMLElement>();
 const content = ref<TextFileContent>();
 const editedText = ref("");
 const savedText = ref("");
@@ -95,6 +93,9 @@ const editorFormat = computed(() =>
   getExtension(props.item.name).toUpperCase(),
 );
 const displayText = computed(() => toEditorText(content.value?.text ?? ""));
+const displayLines = computed(() =>
+  showLineNumbers.value ? displayText.value.split("\n") : [displayText.value],
+);
 const searchLocation = computed(() =>
   props.initialLine
     ? getTextSearchLocation(
@@ -104,10 +105,20 @@ const searchLocation = computed(() =>
       )
     : undefined,
 );
+const highlight = computed(() => {
+  const location = searchLocation.value;
+  if (!location || !props.initialLine) return;
+  const from = showLineNumbers.value ? location.column : location.from;
+  return {
+    index: showLineNumbers.value ? props.initialLine - 1 : 0,
+    from,
+    to: from + (location.to - location.from),
+  };
+});
 watch(
-  [searchMark, searchLocation],
-  ([mark]) => {
-    mark?.scrollIntoView({ block: "center" });
+  [contentElement, searchLocation],
+  ([body, location]) => {
+    if (location) body?.querySelector("mark")?.scrollIntoView({ block: "center" });
   },
   { flush: "post" },
 );
@@ -511,18 +522,22 @@ onMounted(async () => {
       @activity-status="updateEditorActivityStatus"
       @update:model-value="updateEditedText"
     />
-    <div v-else class="text-viewer__document">
-      <TextLineNumbers v-if="showLineNumbers" :body="contentElement" />
-      <pre
-        ref="contentElement"
-        class="text-viewer__content"
-        translate="yes"
-      ><template v-if="searchLocation">{{
-        displayText.slice(0, searchLocation.from)
-      }}<mark ref="searchMark">{{ displayText.slice(searchLocation.from, searchLocation.to) }}</mark>{{
-        displayText.slice(searchLocation.to)
-      }}</template><template v-else>{{ displayText }}</template><span v-if="showLineNumbers" class="text-viewer__end" aria-hidden="true" /></pre>
-    </div>
+    <pre
+      v-else
+      ref="contentElement"
+      class="text-viewer__content"
+      :class="{ 'text-viewer__content--numbered': showLineNumbers }"
+      :style="{ '--line-digits': `${String(displayLines.length).length}ch` }"
+      translate="yes"
+    ><span
+      v-for="(line, index) in displayLines"
+      :key="index"
+      class="text-viewer__line"
+    ><template v-if="highlight && index === highlight.index">{{
+      line.slice(0, highlight.from)
+    }}<mark>{{ line.slice(highlight.from, highlight.to) }}</mark>{{
+      line.slice(highlight.to)
+    }}</template><template v-else>{{ line }}</template><br v-if="!line && showLineNumbers" /></span></pre>
 
     <footer class="notranslate" translate="no">
       <span class="status-cell">{{ formatBytes(item.size) }}</span>
@@ -604,21 +619,13 @@ onMounted(async () => {
     @include mixins.toolbar-separator;
   }
 
-  &__document {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    min-height: 0;
-    font: 16px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-  }
-
   &__content {
-    grid-column: 2;
     min-width: 0;
     min-height: 0;
     padding: 20px 12px;
     margin: 0;
     overflow: auto;
-    font: inherit;
+    font: 16px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 4;
@@ -630,10 +637,26 @@ onMounted(async () => {
     }
   }
 
-  &__end {
-    display: inline-block;
-    height: 1.6em;
-    vertical-align: top;
+  &__content--numbered {
+    --gutter-width: calc(var(--line-digits) + 1em);
+    padding-inline-start: calc(var(--gutter-width) + 12px);
+    counter-reset: line;
+    background: linear-gradient(to right, #f5f5f5 var(--gutter-width), #fff var(--gutter-width));
+  }
+
+  &__content--numbered > &__line {
+    display: block;
+    position: relative;
+    counter-increment: line;
+
+    &::before {
+      position: absolute;
+      inset-inline-end: calc(100% + 12px + 0.5em);
+      color: var(--color-muted);
+      white-space: nowrap;
+      content: counter(line) / "";
+      user-select: none;
+    }
   }
 
   &__state {
