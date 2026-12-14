@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  deleteSelectedTranslationSidecars,
   deleteTranslationSidecar,
   loadTranslationSidecar,
   requestTranslationSidecarPermission,
@@ -238,5 +239,65 @@ describe('translation sidecar', () => {
       regions: [{ translatedText: '둘째 장' }],
     })
     expect(directory.directories.get('.websee')?.files.has('book.cbz.json')).toBe(true)
+  })
+
+  it('removes only checked images and whole archives, ignoring missing or changed sources', async () => {
+    const { handle: directoryHandle, directories } = createFakeDirectory()
+    const image = createItem('a.jpg', 'image')
+    const kept = createItem('b.jpg', 'image')
+    const changed = createItem('c.jpg', 'image')
+    const archive = createItem('book.zip', 'archive')
+    const entry = createItem('001.jpg', 'archive-entry')
+    for (const sourceItem of [image, kept, changed]) {
+      await saveTranslationSidecar({ directoryHandle, sourceItem }, sourceItem, createResult(sourceItem.id, '이미지'))
+    }
+    await saveTranslationSidecar(
+      { directoryHandle, sourceItem: archive, archiveEntryPath: entry.path }, entry, createResult(entry.id, '첫 장'),
+    )
+
+    await expect(deleteSelectedTranslationSidecars(directoryHandle, { items: [] }))
+      .resolves.toEqual({ deleted: 0, failed: 0 })
+    const items = [image, archive, { ...changed, lastModified: 500 }, createItem('missing.png', 'image')]
+    await expect(deleteSelectedTranslationSidecars(directoryHandle, { items }))
+      .resolves.toEqual({ deleted: 2, failed: 0 })
+    expect([...directories.get('.websee')!.files.keys()]).toEqual(['b.jpg.json', 'c.jpg.json'])
+  })
+
+  it('updates a shared archive once and removes its JSON only after the last translation', async () => {
+    const { handle: directoryHandle, directories } = createFakeDirectory()
+    const archive = createItem('book.zip', 'archive')
+    const first = createItem('001.jpg', 'archive-entry', { path: 'a/001.jpg' })
+    const second = createItem('002.jpg', 'archive-entry', { path: 'a/002.jpg' })
+    const kept = createItem('001.jpg', 'archive-entry', { path: 'b/001.jpg' })
+    const target = (item: MediaItem): TranslationSidecarTarget => ({
+      directoryHandle, sourceItem: archive, archiveEntryPath: item.path,
+    })
+    for (const item of [first, second, kept]) {
+      await saveTranslationSidecar(target(item), item, createResult(item.id, item.path))
+    }
+    const storage = directories.get('.websee')!
+    const getFile = vi.spyOn(storage.handle, 'getFileHandle')
+    const remove = (items: MediaItem[]) => deleteSelectedTranslationSidecars(directoryHandle, { archive, items })
+    await expect(remove([])).resolves.toEqual({ deleted: 0, failed: 0 })
+    await expect(remove([first, second])).resolves.toEqual({ deleted: 2, failed: 0 })
+    expect(getFile).toHaveBeenCalledTimes(2) // One read and one write.
+    await expect(loadTranslationSidecar(target(first), first)).resolves.toBeUndefined()
+    await expect(loadTranslationSidecar(target(second), second)).resolves.toBeUndefined()
+    await expect(loadTranslationSidecar(target(kept), kept)).resolves.toBeDefined()
+    await expect(remove([kept])).resolves.toEqual({ deleted: 1, failed: 0 })
+    expect(directories.has('.websee')).toBe(false)
+  })
+
+  it('continues after an individual deletion fails and reports the failure', async () => {
+    const { handle: directoryHandle, directories } = createFakeDirectory()
+    const items = [createItem('a.jpg', 'image'), createItem('b.jpg', 'image')]
+    for (const sourceItem of items) {
+      await saveTranslationSidecar({ directoryHandle, sourceItem }, sourceItem, createResult(sourceItem.id, '이미지'))
+    }
+    const storage = directories.get('.websee')!
+    vi.spyOn(storage.handle, 'removeEntry').mockRejectedValueOnce(new DOMException('Locked'))
+    await expect(deleteSelectedTranslationSidecars(directoryHandle, { items }))
+      .resolves.toEqual({ deleted: 1, failed: 1 })
+    expect([...storage.files.keys()]).toEqual(['a.jpg.json'])
   })
 })

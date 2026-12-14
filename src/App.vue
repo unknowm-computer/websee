@@ -44,6 +44,7 @@ import {
   loadTranslationSidecar,
   requestTranslationSidecarPermission,
   saveTranslationSidecar,
+  type TranslationSidecarSelection,
   type TranslationSidecarTarget,
 } from "@/services/imageTranslation/translationSidecar";
 import {
@@ -557,15 +558,17 @@ const batchDirectoryPath = computed(
 const batchDirectoryHandle = computed(() =>
   directoryHandleCache.get(batchDirectoryPath.value),
 );
+const translationSelection = computed<TranslationSidecarSelection>(() => ({
+  archive: currentArchiveItem.value,
+  items: checkedItems.value.filter(
+    (item) =>
+      item.kind === "image" ||
+      item.kind === "archive" ||
+      item.kind === "archive-entry",
+  ),
+}));
 const batchTargetItems = computed(() => {
-  if (checkedItemIds.size) {
-    return checkedItems.value.filter(
-      (item) =>
-        item.kind === "image" ||
-        item.kind === "archive" ||
-        item.kind === "archive-entry",
-    );
-  }
+  if (checkedItemIds.size) return translationSelection.value.items;
   return (collection.value?.items ?? []).filter(
     (item) =>
       item.directoryPath === batchDirectoryPath.value &&
@@ -3017,6 +3020,7 @@ onBeforeUnmount(() => {
       :directory-handle="batchDirectoryHandle"
       :folder-label="batchFolderLabel"
       :image-count="batchImageCount"
+      :selection="translationSelection"
       :state="batchTranslationState"
       @close="batchTranslationDialogOpen = false"
       @continue="continueBatchTranslation"

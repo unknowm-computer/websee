@@ -42,6 +42,11 @@ export interface TranslationSidecarTarget {
   sourceItem: MediaItem
 }
 
+export interface TranslationSidecarSelection {
+  archive?: MediaItem
+  items: readonly MediaItem[]
+}
+
 type SidecarDocument = ArchiveSidecarDocument | ImageSidecarDocument
 
 const writeQueues = new WeakMap<FileSystemDirectoryHandle, Map<string, Promise<void>>>()
@@ -328,30 +333,68 @@ export function saveTranslationSidecar(
   })
 }
 
-export async function deleteTranslationSidecar(
+async function deleteMatchingTranslations(
   target: TranslationSidecarTarget,
-): Promise<boolean> {
-  let deleted = false
+  scope: 'whole-file' | readonly string[],
+): Promise<number> {
+  let deleted = 0
   await enqueueWrite(target, async () => {
     const document = await readDocument(target)
     if (!document || !sourceMatches(document.source, target.sourceItem)) return
+    if (document.kind !== target.sourceItem.kind) return
 
-    if (!target.archiveEntryPath) {
-      if (document.kind !== 'image') return
+    if (scope === 'whole-file') {
       await removeDocument(target)
-      deleted = true
+      deleted = 1
       return
     }
 
-    if (document.kind !== 'archive' || !document.entries[target.archiveEntryPath]) return
-    const entries = { ...document.entries }
-    delete entries[target.archiveEntryPath]
-    if (Object.keys(entries).length) {
-      await writeDocument(target, { ...document, entries })
+    if (document.kind !== 'archive') return
+    for (const path of scope) {
+      if (document.entries[path]?.path !== path) continue
+      delete document.entries[path]
+      deleted += 1
+    }
+    if (!deleted) return
+    if (Object.keys(document.entries).length) {
+      await writeDocument(target, document)
     } else {
       await removeDocument(target)
     }
-    deleted = true
   })
   return deleted
+}
+
+export async function deleteTranslationSidecar(
+  target: TranslationSidecarTarget,
+): Promise<boolean> {
+  if (!target.archiveEntryPath && target.sourceItem.kind !== 'image') return false
+  const scope = target.archiveEntryPath ? [target.archiveEntryPath] : 'whole-file'
+  return await deleteMatchingTranslations(target, scope) > 0
+}
+
+export async function deleteSelectedTranslationSidecars(
+  directoryHandle: FileSystemDirectoryHandle,
+  { archive, items }: TranslationSidecarSelection,
+): Promise<{ deleted: number; failed: number }> {
+  let deleted = 0
+  let failed = 0
+  if (archive) {
+    const paths = items.filter((item) => item.kind === 'archive-entry' && item.path)
+      .map((item) => item.path)
+    if (paths.length) {
+      deleted = await deleteMatchingTranslations({ directoryHandle, sourceItem: archive }, paths)
+    }
+    return { deleted, failed }
+  }
+
+  for (const sourceItem of items) {
+    if (sourceItem.kind !== 'image' && sourceItem.kind !== 'archive') continue
+    try {
+      deleted += await deleteMatchingTranslations({ directoryHandle, sourceItem }, 'whole-file')
+    } catch {
+      failed += 1
+    }
+  }
+  return { deleted, failed }
 }

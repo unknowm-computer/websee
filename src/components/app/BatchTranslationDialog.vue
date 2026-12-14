@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import TranslationDataManagement from "@/components/app/TranslationDataManagement.vue";
 import AppDialog from "@/components/common/AppDialog.vue";
 import SvgIcon from "@/components/common/SvgIcon.vue";
+import type { TranslationSidecarSelection } from "@/services/imageTranslation/translationSidecar";
 import type {
   BatchTranslationOptions,
   BatchTranslationState,
@@ -16,6 +17,7 @@ interface Props {
   directoryHandle?: FileSystemDirectoryHandle;
   folderLabel: string;
   imageCount: number;
+  selection: TranslationSidecarSelection;
   state: BatchTranslationState;
   translationEngine: TranslationEngineId;
 }
@@ -121,6 +123,7 @@ function start(): void {
         v-if="!active"
         :directory-handle="directoryHandle"
         :folder-label="folderLabel"
+        :selection="selection"
         @busy-change="translationDataBusy = $event"
       />
 
@@ -233,7 +236,7 @@ function start(): void {
 
 <style lang="scss">
 .batch-translation-dialog {
-  width: min(560px, 100%);
+  width: min(600px, 100%);
 
   &__body {
     display: grid;
