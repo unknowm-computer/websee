@@ -6,7 +6,7 @@ import {
   readTextFile,
   readTextFileDetails,
   TEXT_PREVIEW_MAX_BYTES,
-  TEXT_VIEWER_MAX_BYTES,
+  TEXT_VIEWER_WARNING_BYTES,
   writeTextFile,
   TextFileSaveError,
 } from '@/services/textFile'
@@ -101,7 +101,7 @@ describe('text file decoding', () => {
   it('detects Japanese after an ASCII header longer than the detection sample', async () => {
     const header = '; header\n'.repeat(10_000)
     const file = new File([header, japaneseBytes], 'script.txt')
-    expect(await readTextFile(file, TEXT_VIEWER_MAX_BYTES)).toMatchObject({
+    expect(await readTextFile(file)).toMatchObject({
       encoding: 'Shift-JIS', text: header + japaneseText, truncated: false,
     })
   })
@@ -129,7 +129,15 @@ describe('text file decoding', () => {
     expect(decodeTextBytes(bytes)).toEqual({ encoding, text: 'AB\nHello' })
   })
 
-  it.each([TEXT_PREVIEW_MAX_BYTES, TEXT_VIEWER_MAX_BYTES])(
+  it('reads beyond the large-file warning threshold', async () => {
+    const file = new File(['a'.repeat(TEXT_VIEWER_WARNING_BYTES), '마지막 줄'], 'large.txt')
+    const full = await readTextFile(file)
+    expect(full.truncated).toBe(false)
+    expect(full.bytes.length).toBe(file.size)
+    expect(full.text.endsWith('마지막 줄')).toBe(true)
+  })
+
+  it.each([TEXT_PREVIEW_MAX_BYTES, TEXT_VIEWER_WARNING_BYTES])(
     'preserves UTF-8 when a %i-byte limit splits a Korean character',
     async (limit) => {
       const file = new File(['가'.repeat(Math.ceil(limit / 3) + 1)], 'large.txt')
@@ -147,8 +155,8 @@ describe('text file decoding', () => {
 
   it('re-reads the original file bytes when a different encoding is selected', async () => {
     const file = new File([japaneseBytes], 'japanese.txt')
-    const incorrect = await readTextFile(file, TEXT_VIEWER_MAX_BYTES, 'CP949')
-    const corrected = await readTextFile(file, TEXT_VIEWER_MAX_BYTES, 'Shift-JIS')
+    const incorrect = await readTextFile(file, file.size, 'CP949')
+    const corrected = await readTextFile(file, file.size, 'Shift-JIS')
     expect(incorrect.text).not.toBe(japaneseText)
     expect(corrected).toMatchObject({ encoding: 'Shift-JIS', text: japaneseText, truncated: false })
   })
@@ -183,7 +191,7 @@ describe('text file decoding', () => {
       getFile: vi.fn(async () => savedFile),
     } as unknown as FileSystemFileHandle
 
-    const source = await readTextFile(new File(['원문'], 'sample.srt'), TEXT_VIEWER_MAX_BYTES)
+    const source = await readTextFile(new File(['원문'], 'sample.srt'))
     const result = await writeTextFile(fileHandle, '수정됨', source)
 
     expect(write).toHaveBeenCalledOnce()
@@ -205,7 +213,7 @@ describe('text file save format', () => {
   ] as const)('keeps %s and CRLF when auto-saving edited text', async (encoding, text) => {
     const original = await encodeTextFile(`${text}\r\nsecond\r\n`, encoding)
     const file = new File([original.bytes], 'sample.txt')
-    const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+    const source = await readTextFile(file)
     expect(source.encoding).toBe(encoding)
     const { handle } = createMemoryFileHandle(file)
     const saved = await writeTextFile(handle, `${text}!\nsecond\nnew`, source, 'auto')
@@ -220,7 +228,7 @@ describe('text file save format', () => {
       for (const bom of [true, false]) {
         const original = await encodeTextFile('first\r\nsecond', encoding, bom)
         const file = new File([original.bytes], 'sample.txt')
-        const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+        const source = await readTextFile(file)
         const { handle } = createMemoryFileHandle(file)
         const saved = await writeTextFile(handle, 'changed\nsecond', source)
         expect(saved.content.bytes).toEqual((await encodeTextFile('changed\r\nsecond', encoding, bom)).bytes)
@@ -230,7 +238,7 @@ describe('text file save format', () => {
 
   it('converts a Japanese file to UTF-8 only when explicitly selected', async () => {
     const file = new File([japaneseBytes, '\r\n'], 'sample.txt')
-    const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+    const source = await readTextFile(file)
     const { handle } = createMemoryFileHandle(file)
     const saved = await writeTextFile(handle, `${japaneseText}\n`, source, 'UTF-8')
     expect(saved.encoding).toBe('UTF-8')
@@ -243,7 +251,7 @@ describe('text file save format', () => {
     'converts Unicode text to the selected %s format', async (encoding) => {
       const text = encoding === 'CP949' ? '한글' : '日本語'
       const file = new File([`${text}\n`], 'sample.txt')
-      const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+      const source = await readTextFile(file)
       const { handle } = createMemoryFileHandle(file)
       const saved = await writeTextFile(handle, `${text}\n`, source, encoding)
       expect(saved.encoding).toBe(encoding)
@@ -255,7 +263,7 @@ describe('text file save format', () => {
     // Shift-JIS has multiple byte sequences for some characters (e.g. 纊).
     const original = Uint8Array.of(0xfa, 0x5c, 0x0d, 0x0a, 0x41, 0x0a, 0x42)
     const file = new File([original], 'sample.txt')
-    const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES, 'Shift-JIS')
+    const source = await readTextFile(file, file.size, 'Shift-JIS')
     const { handle } = createMemoryFileHandle(file)
     const saved = await writeTextFile(handle, source.text.replace(/\r\n/g, '\n'), source)
     expect(saved.content.bytes).toEqual(original)
@@ -264,7 +272,7 @@ describe('text file save format', () => {
   it.each(['CP949', 'Shift-JIS', 'EUC-JP'] as const)(
     'rejects an unrepresentable character before opening the writable stream for %s', async (encoding) => {
       const file = new File(['abc'], 'sample.txt')
-      const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES, encoding)
+      const source = await readTextFile(file, file.size, encoding)
       const { handle, createWritable } = createMemoryFileHandle(file)
       await expect(writeTextFile(handle, 'abc 😀', source)).rejects.toThrow(TextFileSaveError)
       expect(createWritable).not.toHaveBeenCalled()
@@ -283,7 +291,7 @@ describe('text file save format', () => {
   it('does not overwrite malformed source bytes with replacement characters after editing', async () => {
     const original = Uint8Array.of(0xef, 0xbb, 0xbf, 0x41, 0xff)
     const file = new File([original], 'invalid.txt')
-    const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+    const source = await readTextFile(file)
     const { handle, createWritable } = createMemoryFileHandle(file)
     expect(source.text).toBe('A\ufffd')
     await expect(writeTextFile(handle, `B${source.text}`, source)).rejects.toThrow('읽지 못한 문자')
@@ -295,7 +303,7 @@ describe('text file save format', () => {
 
   it('uses the newly saved encoding as the source for subsequent automatic saves', async () => {
     const file = new File([japaneseBytes], 'sample.txt')
-    const source = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
+    const source = await readTextFile(file)
     const { handle } = createMemoryFileHandle(file)
     const first = await writeTextFile(handle, japaneseText, source, 'UTF-8')
     const second = await writeTextFile(handle, `${japaneseText}!`, first.content, 'auto')

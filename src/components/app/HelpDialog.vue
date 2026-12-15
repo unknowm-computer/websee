@@ -46,8 +46,13 @@ const emit = defineEmits<{
         <strong>변환</strong>에서 원하는 크기의 PNG로 저장할 수 있습니다.
       </p>
       <p>
-        텍스트 뷰어는 Markdown, 로그, CSV, 설정 파일, HTML, 자막 등을 원문으로
-        표시합니다. 상세보기의 <strong>편집</strong> 버튼으로 수정할 수 있습니다. 원본 쓰기 권한이
+        CSV와 TSV는 첫 행을 제목으로 고정한 표로 열립니다. 큰 표는 하단의
+        <strong>이전</strong>과 <strong>다음</strong> 버튼으로 페이지를 이동합니다.
+        Markdown 파일은 미리보기로 열립니다. <strong>편집</strong> 왼쪽의
+        <strong>표 보기</strong> 또는 <strong>Markdown 미리보기</strong> 버튼을 누르면
+        원문과 미리보기를 전환할 수 있습니다.
+        <strong>내용 찾기</strong> 결과를 열면 원문에서 일치하는 부분을 강조합니다.
+        <strong>편집</strong>을 누르면 항상 원문을 수정합니다. 원본 쓰기 권한이
         있으면 바로 저장하고, 권한이 없거나 압축파일 내부의 텍스트이면
         <strong>다른 이름으로 저장</strong>을 사용합니다. 편집 중에는
         <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>S</kbd>로 저장할 수 있습니다.

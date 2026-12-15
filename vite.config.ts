@@ -1,12 +1,28 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import { createThirdPartyNotices } from './build/thirdPartyNotices'
 import { unrarCsp } from './build/unrarCsp'
+
+const notices = createThirdPartyNotices()
 
 export default defineConfig({
   base: './',
-  plugins: [vue(), unrarCsp()],
+  plugins: [
+    vue(),
+    unrarCsp(),
+    notices.app,
+    {
+      name: 'websee-license',
+      apply: 'build',
+      generateBundle() {
+        const source = readFileSync(new URL('./LICENSE', import.meta.url))
+        this.emitFile({ type: 'asset', fileName: 'LICENSE', source })
+      },
+    },
+  ],
   css: {
     preprocessorOptions: {
       scss: {
@@ -14,7 +30,7 @@ export default defineConfig({
       },
     },
   },
-  worker: { format: 'es', plugins: () => [unrarCsp()] },
+  worker: { format: 'es', plugins: () => [unrarCsp(), notices.worker()] },
   // Avoid a dev-server reload when a worker first opens a selected local file.
   optimizeDeps: {
     include: [

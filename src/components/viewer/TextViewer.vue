@@ -3,18 +3,18 @@ import {
   computed,
   defineAsyncComponent,
   nextTick,
-  onMounted,
   ref,
   watch,
 } from "vue";
 
+import AppDialog from "@/components/common/AppDialog.vue";
 import SvgIcon from "@/components/common/SvgIcon.vue";
 import type { TextEditorActivityStatus } from "@/services/textEditorStatus";
 import {
   readTextFile,
   requestTextFileWritePermission,
   TEXT_FILE_ENCODINGS,
-  TEXT_VIEWER_MAX_BYTES,
+  TEXT_VIEWER_WARNING_BYTES,
   TextFileSaveError,
   writeTextFile,
   type TextFileContent,
@@ -22,11 +22,18 @@ import {
   type TextFileEncodingSelection,
 } from "@/services/textFile";
 import { getTextSearchLocation } from "@/services/textFileSearch";
+import { splitTextBlocks } from "@/services/textViewerBlocks";
 import type { MediaItem } from "@/types/media";
 import { formatBytes, getExtension } from "@/utils/media";
 
 const TextEditor = defineAsyncComponent(
   () => import("@/components/viewer/TextEditor.vue"),
+);
+const MarkdownPreview = defineAsyncComponent(
+  () => import("@/components/viewer/MarkdownPreview.vue"),
+);
+const TablePreview = defineAsyncComponent(
+  () => import("@/components/viewer/TablePreview.vue"),
 );
 
 interface Props {
@@ -43,14 +50,17 @@ const emit = defineEmits<{
 }>();
 
 const LINE_NUMBERS_STORAGE_KEY = "websee-text-viewer-line-numbers";
-const showLineNumbers = ref(localStorage.getItem(LINE_NUMBERS_STORAGE_KEY) === "true");
+const LARGE_TEXT_BYTES = 1024 * 1024;
+const showLineNumbers = ref(false);
 const root = ref<HTMLElement>();
-const contentElement = ref<HTMLPreElement>();
+const contentElement = ref<HTMLElement>();
+const showPreview = ref(false);
 const content = ref<TextFileContent>();
 const editedText = ref("");
 const savedText = ref("");
 const errorMessage = ref("");
 const saveMessage = ref("");
+const needsConfirmation = ref(false);
 const loading = ref(false);
 const editing = ref(false);
 const saving = ref(false);
@@ -92,9 +102,32 @@ const encodingStatusText = computed(() => {
 const editorFormat = computed(() =>
   getExtension(props.item.name).toUpperCase(),
 );
+const preview = computed(() => {
+  switch (editorFormat.value) {
+    case "MD":
+    case "MARKDOWN":
+      return { icon: "markdown", label: "Markdown 미리보기" } as const;
+    case "CSV":
+    case "TSV":
+      return {
+        icon: "grid",
+        label: "표 보기",
+        delimiter: editorFormat.value === "TSV" ? "\t" : ",",
+      } as const;
+    default:
+      return undefined;
+  }
+});
 const displayText = computed(() => toEditorText(content.value?.text ?? ""));
+const textBlocks = computed(() =>
+  !showLineNumbers.value && (content.value?.bytes.length ?? 0) >= LARGE_TEXT_BYTES
+    ? splitTextBlocks(displayText.value)
+    : undefined,
+);
 const displayLines = computed(() =>
-  showLineNumbers.value ? displayText.value.split("\n") : [displayText.value],
+  showLineNumbers.value
+    ? displayText.value.split("\n")
+    : textBlocks.value?.map((block) => block.text) ?? [displayText.value],
 );
 const searchLocation = computed(() =>
   props.initialLine
@@ -108,9 +141,15 @@ const searchLocation = computed(() =>
 const highlight = computed(() => {
   const location = searchLocation.value;
   if (!location || !props.initialLine) return;
-  const from = showLineNumbers.value ? location.column : location.from;
+  const blocks = textBlocks.value;
+  const index = showLineNumbers.value
+    ? props.initialLine - 1
+    : blocks?.findIndex((block) => location.from < block.start + block.text.length) ?? 0;
+  const from = showLineNumbers.value
+    ? location.column
+    : location.from - (blocks?.[index]?.start ?? 0);
   return {
-    index: showLineNumbers.value ? props.initialLine - 1 : 0,
+    index,
     from,
     to: from + (location.to - location.from),
   };
@@ -118,7 +157,8 @@ const highlight = computed(() => {
 watch(
   [contentElement, searchLocation],
   ([body, location]) => {
-    if (location) body?.querySelector("mark")?.scrollIntoView({ block: "center" });
+    if (location)
+      body?.querySelector("mark")?.scrollIntoView({ block: "center" });
   },
   { flush: "post" },
 );
@@ -136,6 +176,7 @@ function focusViewer(): void {
 
 function toggleLineNumbers(): void {
   showLineNumbers.value = !showLineNumbers.value;
+  if (sourceFile.size >= LARGE_TEXT_BYTES) return;
   localStorage.setItem(LINE_NUMBERS_STORAGE_KEY, String(showLineNumbers.value));
 }
 
@@ -182,8 +223,13 @@ function handleKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   const direction =
     event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+  const horizontal =
+    showPreview.value &&
+    preview.value?.delimiter &&
+    (event.key === "ArrowLeft" || event.key === "ArrowRight");
   contentElement.value?.scrollBy({
-    top: direction * ARROW_SCROLL_STEP,
+    left: horizontal ? direction * ARROW_SCROLL_STEP : 0,
+    top: horizontal ? 0 : direction * ARROW_SCROLL_STEP,
     behavior: "auto",
   });
 }
@@ -210,7 +256,7 @@ async function loadContent(): Promise<void> {
   try {
     const nextContent = await readTextFile(
       sourceFile,
-      TEXT_VIEWER_MAX_BYTES,
+      sourceFile.size,
       readEncodingSelection.value,
     );
     if (currentRequestId !== requestId) return;
@@ -375,25 +421,58 @@ async function saveAs(): Promise<void> {
   }
 }
 
+function openFullFile(): void {
+  needsConfirmation.value = false;
+  void loadContent();
+  focusViewer();
+}
+
 watch(
   () => props.item.id,
   () => {
     sourceFile = props.item.file;
+    showLineNumbers.value =
+      sourceFile.size < LARGE_TEXT_BYTES &&
+      localStorage.getItem(LINE_NUMBERS_STORAGE_KEY) === "true";
+    // Search results point to a specific line in the source.
+    showPreview.value = Boolean(preview.value) && props.initialLine === undefined;
     encodingSelection.value = "auto";
     readEncodingSelection.value = "auto";
-    void loadContent();
+    if (sourceFile.size >= TEXT_VIEWER_WARNING_BYTES) {
+      // Invalidate any pending read before waiting for this file's confirmation.
+      requestId++;
+      needsConfirmation.value = true;
+      return;
+    }
+    openFullFile();
   },
   { immediate: true },
 );
-
-onMounted(async () => {
-  await nextTick();
-  root.value?.focus();
-});
 </script>
 
 <template>
+  <AppDialog
+    v-if="needsConfirmation"
+    title="대용량 텍스트 파일 열기"
+    panel-class="text-viewer-warning"
+    @keydown.enter.stop
+    @close="emit('close')"
+  >
+    <div class="text-viewer-warning__body">
+      <strong>{{ item.name }} ({{ formatBytes(item.file.size) }})</strong>
+      <p>파일 전체를 열면 메모리 사용량이 늘고 화면이 잠시 멈출 수 있습니다.</p>
+    </div>
+    <template #actions>
+      <button type="button" class="action-button action-button--primary" @click="openFullFile">
+        전체 열기
+      </button>
+      <button type="button" class="action-button" autofocus @click="emit('close')">
+        취소
+      </button>
+    </template>
+  </AppDialog>
   <section
+    v-else
     ref="root"
     class="text-viewer"
     tabindex="-1"
@@ -430,12 +509,26 @@ onMounted(async () => {
           type="button"
           class="action-button"
           aria-label="줄 번호 표시"
-          :title="showLineNumbers ? '줄 번호 숨기기' : '줄 번호 표시'"
-          :aria-pressed="showLineNumbers"
+          :title="showPreview ? '원문에서만 줄 번호를 표시할 수 있습니다.' : showLineNumbers ? '줄 번호 숨기기' : '줄 번호 표시'"
+          :disabled="showPreview"
+          :aria-pressed="!showPreview && showLineNumbers"
           @keydown.enter.stop
           @click="toggleLineNumbers"
         >
           <SvgIcon name="format-list-numbered" :size="18" />
+        </button>
+        <button
+          v-if="preview && !editing"
+          type="button"
+          class="action-button"
+          :aria-label="preview.label"
+          :title="showPreview ? '원문 보기' : preview.label"
+          :aria-pressed="showPreview"
+          :disabled="!content"
+          @keydown.enter.stop
+          @click="showPreview = !showPreview"
+        >
+          <SvgIcon :name="preview.icon" :size="18" />
         </button>
         <template v-if="editing">
           <button
@@ -467,7 +560,7 @@ onMounted(async () => {
             :disabled="saving"
             @click="cancelEditing"
           >
-            <SvgIcon name="edit-off" :size="18" />
+            <SvgIcon name="undo" :size="18" />
           </button>
         </template>
         <button
@@ -476,6 +569,7 @@ onMounted(async () => {
           type="button"
           aria-label="편집"
           :disabled="!canEdit"
+          @keydown.enter.stop
           :title="
             content?.truncated
               ? '일부만 읽은 파일은 편집할 수 없습니다.'
@@ -522,6 +616,21 @@ onMounted(async () => {
       @activity-status="updateEditorActivityStatus"
       @update:model-value="updateEditedText"
     />
+    <div
+      v-else-if="showPreview && preview"
+      ref="contentElement"
+      class="text-viewer__preview"
+      :class="{ 'text-viewer__preview--table': preview.delimiter }"
+      translate="yes"
+    >
+      <TablePreview
+        v-if="preview.delimiter"
+        :text="displayText"
+        :delimiter="preview.delimiter"
+        @page-change="contentElement?.scrollTo({ top: 0 })"
+      />
+      <MarkdownPreview v-else :text="displayText" />
+    </div>
     <pre
       v-else
       ref="contentElement"
@@ -533,6 +642,8 @@ onMounted(async () => {
       v-for="(line, index) in displayLines"
       :key="index"
       class="text-viewer__line"
+      :style="textBlocks && { '--block-lines': textBlocks[index].lines }"
+      :class="{ 'text-viewer__line--block': textBlocks }"
     ><template v-if="highlight && index === highlight.index">{{
       line.slice(0, highlight.from)
     }}<mark>{{ line.slice(highlight.from, highlight.to) }}</mark>{{
@@ -550,9 +661,6 @@ onMounted(async () => {
           saveMessage
         }}</span>
         <span v-else-if="editorActivityText">{{ editorActivityText }}</span>
-        <span v-else-if="!dirty && content?.truncated"
-          >파일이 커서 앞부분 5 MB만 표시합니다.</span
-        >
         <span v-else-if="editing">{{ encodingStatusText }}</span>
         <span v-if="dirty">수정됨</span>
       </div>
@@ -561,6 +669,24 @@ onMounted(async () => {
 </template>
 
 <style lang="scss">
+.text-viewer-warning {
+  width: min(400px, 100%);
+
+  &__body {
+    display: grid;
+    gap: 8px;
+    padding: 16px 12px 8px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+
+    p {
+      margin: 0;
+      text-wrap: balance;
+    }
+  }
+}
+
 .text-viewer {
   position: fixed;
   z-index: 100;
@@ -619,17 +745,27 @@ onMounted(async () => {
     @include mixins.toolbar-separator;
   }
 
+  &__preview,
   &__content {
     min-width: 0;
     min-height: 0;
     padding: 20px 12px;
-    margin: 0;
     overflow: auto;
-    font: 16px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
-    white-space: pre-wrap;
+    font-size: 1rem;
     overflow-wrap: anywhere;
+    background: var(--color-light);
+  }
+
+  &__preview--table {
+    padding: 0;
+  }
+
+  &__content {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    line-height: 1.6;
+    white-space: pre-wrap;
     tab-size: 4;
-    background: #fff;
 
     mark {
       color: inherit;
@@ -637,11 +773,26 @@ onMounted(async () => {
     }
   }
 
+  &__line--block {
+    display: block;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--block-lines) * 1lh);
+
+    // Keep the end position stable when jumping straight to the last page.
+    &:nth-last-child(-n + 2) {
+      content-visibility: visible;
+    }
+  }
+
   &__content--numbered {
     --gutter-width: calc(var(--line-digits) + 1em);
     padding-inline-start: calc(var(--gutter-width) + 12px);
     counter-reset: line;
-    background: linear-gradient(to right, #f5f5f5 var(--gutter-width), #fff var(--gutter-width));
+    background: linear-gradient(
+      to right,
+      #f5f5f5 var(--gutter-width),
+      #fff var(--gutter-width)
+    );
   }
 
   &__content--numbered > &__line {

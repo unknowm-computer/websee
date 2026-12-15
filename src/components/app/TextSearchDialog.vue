@@ -18,7 +18,7 @@ const emit = defineEmits<{
   (event: 'open-result', item: MediaItem, line: number, query: string): void
 }>()
 
-const { query, running, status, partialFiles, failedFiles, groups, page, pageCount, search, showPage, stop } =
+const { query, running, status, failedFiles, groups, page, pageCount, search, showPage, stop } =
   useTextFileSearch(() => props.items, item => props.loadFile(item))
 const lastOpened = ref('')
 watch(query, () => { lastOpened.value = '' })
@@ -44,7 +44,6 @@ function openResult(item: MediaItem, line: number): void {
         <span>{{ page + 1 }} / {{ pageCount }}</span>
         <button type="button" class="action-button" :disabled="running || page + 1 === pageCount" @click="showPage(page + 1)">다음</button>
       </nav>
-      <p v-if="partialFiles">큰 파일 {{ partialFiles }}개는 뷰어에 표시되는 앞 5 MB에서 찾았습니다.</p>
       <details v-if="failedFiles.length">
         <summary>읽지 못한 파일 {{ failedFiles.length }}개</summary>
         <ul><li v-for="(name, index) in failedFiles" :key="index">{{ name }}</li></ul>

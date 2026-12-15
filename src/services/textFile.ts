@@ -18,7 +18,7 @@ export interface TextFileContent {
 }
 
 export const TEXT_PREVIEW_MAX_BYTES = 256 * 1024
-export const TEXT_VIEWER_MAX_BYTES = 5 * 1024 * 1024
+export const TEXT_VIEWER_WARNING_BYTES = 10 * 1024 * 1024
 
 interface DecodedText {
   encoding: TextFileEncoding
@@ -47,8 +47,8 @@ const DECODER_LABELS: Record<TextFileEncoding, string> = {
 }
 const DETECTION_SAMPLE_BYTES = 64 * 1024
 
-function startsWith(bytes: Uint8Array, prefix: readonly number[]): boolean {
-  return prefix.every((value, index) => bytes[index] === value)
+export function createTextDecoder(encoding: TextFileEncoding, fatal = false): TextDecoder {
+  return new TextDecoder(DECODER_LABELS[encoding], { fatal })
 }
 
 function decode(
@@ -59,7 +59,7 @@ function decode(
 ): string {
   // A byte-limited preview may end inside a character. Leave that incomplete
   // character buffered instead of treating the whole file as another encoding.
-  return new TextDecoder(DECODER_LABELS[encoding], { fatal }).decode(bytes, { stream: truncated })
+  return createTextDecoder(encoding, fatal).decode(bytes, { stream: truncated })
 }
 
 function detectBomlessUtf16(bytes: Uint8Array): TextFileEncoding | undefined {
@@ -115,40 +115,29 @@ function detectLegacyEncoding(bytes: Uint8Array, truncated: boolean): TextFileEn
   return bestEncoding ?? fallback ?? 'CP949'
 }
 
+// An unmarked file may still contain legacy text after a long ASCII header.
+function encodingHint(bytes: Uint8Array): TextFileEncoding | undefined {
+  return detectTextFileBom(bytes) ?? detectBomlessUtf16(bytes)
+}
+
+export async function readEncodingHint(file: File): Promise<TextFileEncoding | undefined> {
+  const header = await file.slice(0, DETECTION_SAMPLE_BYTES).arrayBuffer()
+  return encodingHint(new Uint8Array(header))
+}
+
+export async function readLegacyEncoding(file: File, firstNonAscii: number): Promise<TextFileEncoding> {
+  const end = firstNonAscii + DETECTION_SAMPLE_BYTES
+  const sample = await file.slice(firstNonAscii, end).arrayBuffer()
+  return detectLegacyEncoding(new Uint8Array(sample), end < file.size)
+}
+
 export function decodeTextBytes(
   bytes: Uint8Array,
   selection: TextFileEncodingSelection = 'auto',
   truncated = false,
 ): DecodedText {
-  if (selection !== 'auto') {
-    return { encoding: selection, text: decode(bytes, selection, truncated) }
-  }
-
-  if (startsWith(bytes, [0xef, 0xbb, 0xbf])) {
-    return {
-      encoding: 'UTF-8',
-      text: decode(bytes, 'UTF-8', truncated),
-    }
-  }
-
-  if (startsWith(bytes, [0xff, 0xfe])) {
-    return {
-      encoding: 'UTF-16 LE',
-      text: decode(bytes, 'UTF-16 LE', truncated),
-    }
-  }
-
-  if (startsWith(bytes, [0xfe, 0xff])) {
-    return {
-      encoding: 'UTF-16 BE',
-      text: decode(bytes, 'UTF-16 BE', truncated),
-    }
-  }
-
-  const utf16Encoding = detectBomlessUtf16(bytes)
-  if (utf16Encoding) {
-    return { encoding: utf16Encoding, text: decode(bytes, utf16Encoding, truncated) }
-  }
+  const hint = selection === 'auto' ? encodingHint(bytes) : selection
+  if (hint) return { encoding: hint, text: decode(bytes, hint, truncated) }
 
   try {
     return {
@@ -163,7 +152,7 @@ export function decodeTextBytes(
 
 export async function readTextFile(
   file: File,
-  maxBytes: number,
+  maxBytes = file.size,
   selection: TextFileEncodingSelection = 'auto',
 ): Promise<TextFileContent> {
   const truncated = file.size > maxBytes

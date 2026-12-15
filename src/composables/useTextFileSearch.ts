@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
-import { readTextFile, TEXT_VIEWER_MAX_BYTES } from '@/services/textFile'
-import { findMatchingTextLines, TEXT_SEARCH_PAGE_SIZE, type TextLineMatch } from '@/services/textFileSearch'
+import type { TextFileEncoding } from '@/services/textFile'
+import { searchTextFile, TEXT_SEARCH_PAGE_SIZE, type TextLineMatch } from '@/services/textFileSearch'
 import type { MediaItem } from '@/types/media'
 
 export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile: (item: MediaItem) => Promise<File>) {
@@ -9,14 +9,13 @@ export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile
   const phase = ref<'idle' | 'searching' | 'paging' | 'done' | 'stopped'>('idle')
   const processed = ref(0)
   const total = ref(0)
-  const partialFiles = ref(0)
   const failedFiles = ref<string[]>([])
   const groups = shallowRef<{ item: MediaItem; lines: TextLineMatch[] }[]>([])
   const page = ref(0)
-  const indexedFiles = new Map<MediaItem, number>()
+  const indexedFiles = new Map<MediaItem, { count: number; encoding: TextFileEncoding }>()
   const pageCount = computed(() => Math.ceil(total.value / TEXT_SEARCH_PAGE_SIZE))
   const running = computed(() => phase.value === 'searching' || phase.value === 'paging')
-  let requestId = 0
+  let controller: AbortController | undefined
 
   const status = computed(() => {
     if (phase.value === 'idle') return `검색 대상 ${getItems().length}개`
@@ -28,16 +27,15 @@ export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile
   })
 
   function stop(): void {
-    requestId++
+    controller?.abort()
     phase.value = 'stopped'
   }
 
   function clear(): void {
-    requestId++
+    controller?.abort()
     phase.value = 'idle'
     processed.value = 0
     total.value = 0
-    partialFiles.value = 0
     failedFiles.value = []
     groups.value = []
     page.value = 0
@@ -52,33 +50,26 @@ export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile
   })
   onScopeDispose(stop)
 
-  async function scan(item: MediaItem, id: number, limit: number, skip = 0) {
-    const file = await loadFile(item)
-    if (id !== requestId) return
-    const content = await readTextFile(file, TEXT_VIEWER_MAX_BYTES)
-    if (id !== requestId) return
-    return { ...findMatchingTextLines(content.text, query.value, limit, skip), truncated: content.truncated }
-  }
-
   async function search(): Promise<void> {
     if (!query.value.trim() || running.value) return
     clear()
-    const id = requestId
+    controller = new AbortController()
+    const { signal } = controller
     phase.value = 'searching'
     let remaining = TEXT_SEARCH_PAGE_SIZE
     for (const item of getItems()) {
       try {
-        const result = await scan(item, id, remaining)
-        if (!result || id !== requestId) return
-        if (result.truncated) partialFiles.value++
+        const file = await loadFile(item)
+        const result = await searchTextFile(file, query.value, { limit: remaining, signal })
+        if (signal.aborted) return
         total.value += result.total
-        if (result.total) indexedFiles.set(item, result.total)
+        if (result.total) indexedFiles.set(item, { count: result.total, encoding: result.encoding })
         if (result.lines.length) {
           groups.value = [...groups.value, { item, lines: result.lines }]
           remaining -= result.lines.length
         }
       } catch {
-        if (id !== requestId) return
+        if (signal.aborted) return
         failedFiles.value.push(item.name)
       }
       processed.value++
@@ -88,24 +79,26 @@ export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile
 
   async function showPage(next: number): Promise<void> {
     if (running.value || next < 0 || next >= pageCount.value) return
-    const id = ++requestId
+    controller = new AbortController()
+    const { signal } = controller
     phase.value = 'paging'
     let skip = next * TEXT_SEARCH_PAGE_SIZE
     let remaining = TEXT_SEARCH_PAGE_SIZE
     const nextGroups: typeof groups.value = []
     // Keep just one page of snippets. Only reopen files that contain this page.
-    for (const [item, count] of indexedFiles) {
+    for (const [item, { count, encoding }] of indexedFiles) {
       if (skip >= count) {
         skip -= count
         continue
       }
       try {
-        const result = await scan(item, id, remaining, skip)
-        if (!result || id !== requestId) return
+        const file = await loadFile(item)
+        const result = await searchTextFile(file, query.value, { limit: remaining, skip, pageEncoding: encoding, signal })
+        if (signal.aborted) return
         if (result.lines.length) nextGroups.push({ item, lines: result.lines })
         remaining -= result.lines.length
       } catch {
-        if (id !== requestId) return
+        if (signal.aborted) return
         if (!failedFiles.value.includes(item.name)) failedFiles.value.push(item.name)
       }
       skip = 0
@@ -116,5 +109,5 @@ export function useTextFileSearch(getItems: () => readonly MediaItem[], loadFile
     phase.value = 'done'
   }
 
-  return { query, running, status, partialFiles, failedFiles, groups, page, pageCount, search, showPage, stop }
+  return { query, running, status, failedFiles, groups, page, pageCount, search, showPage, stop }
 }

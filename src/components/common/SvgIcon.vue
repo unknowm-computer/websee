@@ -39,6 +39,7 @@ import helpUrl from "@/images/icons/help.svg";
 import imageUrl from "@/images/icons/image.svg";
 import infoUrl from "@/images/icons/info.svg";
 import listUrl from "@/images/icons/list.svg";
+import markdownUrl from "@/images/icons/markdown.svg";
 import openInNewUrl from "@/images/icons/open_in_new.svg";
 import optionsUrl from "@/images/icons/options.svg";
 import pdfUrl from "@/images/icons/pdf.svg";
@@ -55,6 +56,7 @@ import selectCheckBoxUrl from "@/images/icons/select_check_box.svg";
 import subtitlesUrl from "@/images/icons/subtitles.svg";
 import subtitlesOffUrl from "@/images/icons/subtitles_off.svg";
 import thumbnailBarUrl from "@/images/icons/thumbnail_bar.svg";
+import undoUrl from "@/images/icons/undo.svg";
 import videoUrl from "@/images/icons/video.svg";
 import wallpaperSlideshowUrl from "@/images/icons/wallpaper_slideshow.svg";
 import zoomInUrl from "@/images/icons/zoom_in.svg";
@@ -98,6 +100,7 @@ const iconUrls = {
   image: imageUrl,
   info: infoUrl,
   list: listUrl,
+  markdown: markdownUrl,
   "open-in-new": openInNewUrl,
   options: optionsUrl,
   pdf: pdfUrl,
@@ -114,6 +117,7 @@ const iconUrls = {
   subtitles: subtitlesUrl,
   "subtitles-off": subtitlesOffUrl,
   "thumbnail-bar": thumbnailBarUrl,
+  undo: undoUrl,
   video: videoUrl,
   "wallpaper-slideshow": wallpaperSlideshowUrl,
   "zoom-in": zoomInUrl,
